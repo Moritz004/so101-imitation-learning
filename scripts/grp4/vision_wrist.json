@@ -1,0 +1,62 @@
+{
+  "camera": "/dev/wrist_camera",
+  "width": 640,
+  "height": 480,
+  "min_area": 539,
+  "present_ratio": 0.4,
+  "free_ratio": 0.75,
+  "box_color": "blue",
+  "colors": {
+    "green": [
+      62,
+      78,
+      141,
+      255,
+      0,
+      255
+    ],
+    "orange": [
+      4,
+      17,
+      126,
+      255,
+      31,
+      255
+    ],
+    "yellow": [
+      20,
+      35,
+      110,
+      255,
+      21,
+      255
+    ],
+    "blue": [
+      95,
+      130,
+      120,
+      255,
+      40,
+      255
+    ]
+  },
+  "ref_area": {
+    "green": 1643,
+    "orange": 2190,
+    "yellow": 2111
+  },
+  "zones": {
+    "workspace": [
+      170,
+      35,
+      546,
+      346
+    ]
+  },
+  "mode": "wrist",
+  "colors_ok": [
+    "green",
+    "orange",
+    "yellow"
+  ]
+}

@@ -18,7 +18,7 @@ Aufgabenstellung: [Aufgabe-ImitationLearning.md](Aufgabe-ImitationLearning.md)
 | Ordner | Inhalt |
 |--------|--------|
 | `setup/` | Port- und Kamera-Setup ([DefinePorts.md](setup/DefinePorts.md)), udev-Regeln, Kalibrierungsdateien |
-| `scripts/` | eigene Skripte und die genauen `lerobot-*`-Befehle (Teleop, Record, Train, Eval) |
+| `scripts/` | eigene Skripte und die genauen `lerobot-*`-Befehle (Teleop, Record, Train, Eval); Code Gruppe 4: [`scripts/grp4/`](scripts/grp4/README.md) |
 | `docs/` | Notizen, Resultate, Erfolgsquote, Begründung Modellwahl |
 | `media/` | Fotos und kurze Videos für die Präsentation (je Datei unter 50 MB) |
 

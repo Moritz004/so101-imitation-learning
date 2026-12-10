@@ -1,0 +1,110 @@
+BEFEHLE GRP4 - Turm bauen und abbauen
+=====================================
+Alles in einem Terminal am Laborrechner ausfuehren.
+Vorher: USB-Umschalter der Arme auf IN1.
+
+
+1) IN DEN ORDNER WECHSELN + UMGEBUNG AKTIVIEREN  (in jedem neuen Terminal zuerst)
+-------------------------------------------------------------------------------
+cd /home/robo_student/lerobot/grp4
+source ../.venv/bin/activate
+
+
+2) ARME KALIBRIEREN  (nur einmal noetig)
+----------------------------------------
+Beide Arme nacheinander (Follower, dann Leader):
+./teleop.sh --calibrate
+
+Nur den Follower:
+python calibrate_arm.py follower
+
+Nur den Leader:
+python calibrate_arm.py leader
+
+(calibrate_arm.py = wie lerobot-calibrate, aber mit Zaehler, Anzeige "noch bewegen"
+ und es nimmt Enter erst an, wenn alle Gelenke bewegt wurden)
+
+Ablauf: Mittelstellung -> Enter -> jedes Gelenk bis zu beiden Anschlaegen bewegen -> Enter
+
+Bewegungsbereiche beider Arme neu aufnehmen (Nullstellungen bleiben):
+python fix_ranges.py
+(hilft, wenn ein Gelenk beim Teleoperieren nicht mitgeht oder versetzt ist)
+
+Basis zeigt schraeg, obwohl der Leader gerade steht (beide Arme gerade nach vorne stellen):
+python fix_zero.py
+
+Nur die Nullstellung der Handgelenk-Drehung beider Arme neu setzen:
+python fix_wrist_roll.py
+
+Live-Anzeige beider Arme (pruefen, ob Werte ankommen):
+python arm_check.py
+
+
+3) TELEOPERATION  (Leader steuert Follower, zum Testen und Ueben)
+-----------------------------------------------------------------
+./teleop.sh
+Beenden: Ctrl+C
+
+
+4) KAMERA KALIBRIEREN  (Fenster mit Live-Bild)
+----------------------------------------------
+python vision.py calibrate
+
+Danach testen (Bild liegt in results/plan.jpg):
+python tower.py plan
+
+Trockenlauf ohne Modell (ihr bewegt die Kloetze von Hand):
+./run_tower.sh --manual --runs 1
+
+
+4b) BOX VON OBEN ANSCHAUEN (Greifer-Kamera)  - einmalig einrichten
+--------------------------------------------------------------------
+Arm vorher in die RUHEPOSITION legen (zusammengeklappt, stabil ohne Kraft, verdeckt nichts).
+python look.py pose         Schau-Position festlegen (Arm von Hand ueber die Box, Live-Bild)
+python look.py calibrate    Arm faehrt hin -> Farben + Referenzflaechen fuer die Greifer-Kamera
+python look.py test         Einmal hinfahren und schauen, Bild in results/look_test.jpg
+Ohne Box-Ansicht arbeiten: bei plan/record/run  --no-wrist  anhaengen
+
+
+5) DEMOS AUFNEHMEN
+------------------
+./record_tower.sh
+Tasten: Pfeil rechts = Episode fertig, Pfeil links = nochmal, Esc = Stopp
+
+
+6) TRAINIEREN
+-------------
+./train.sh
+Bei "CUDA out of memory":
+./train.sh --batch_size=4
+Abgebrochenes Training fortsetzen:
+./train.sh --resume --name smolvla_tower
+
+
+7) AUTONOM TESTEN + AUSWERTEN
+-----------------------------
+./run_tower.sh --model outputs/smolvla_tower
+Robustheitstest (z. B. anderes Licht):
+./run_tower.sh --model outputs/smolvla_tower --runs 5 --condition anderes_licht
+
+
+HILFE
+-----
+Arme nicht gefunden?        USB-Umschalter auf IN1, dann:  ls /dev/so101*
+Kameras pruefen:            ls -la /dev/top_camera /dev/wrist_camera
+Programm haengt / Port belegt:  pkill -f lerobot
+Teleop startet, aber nichts passiert / "Press ENTER to use provided calibration file":
+                            andere Gruppe hat die Arme kalibriert -> Enter druecken, oder vorher:
+                            python apply_calibration.py   (machen die Skripte jetzt automatisch)
+Hilfe zu einem Skript:      ./record_tower.sh --help   (geht auch bei run_tower.sh, train.sh)
+
+==========================================================================
+NEU (vereinfacht): SORTIER-AUFGABE
+Kloetze liegen verstreut auf dem Tisch -> jeder auf seine Farbflaeche -> dann alle in die Box
+--------------------------------------------------------------------------
+python sort.py plan            Test: was erkennt der Planer, was waere der naechste Schritt
+./run_sort.sh --manual --runs 1   Probelauf, ihr bewegt die Kloetze von Hand
+./record_sort.sh               Demos aufnehmen -> datasets/sort   (Ziel ~25 pro Teilaufgabe, 6 Teilaufgaben)
+./train.sh --dataset datasets/sort --name smolvla_sort
+./run_sort.sh --model outputs/smolvla_sort       10 autonome Laeufe -> results/sort_runs.csv
+python teleop_monitor.py       Teleop mit Motor-Ueberwachung (wenn der Arm absackt)

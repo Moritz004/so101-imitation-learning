@@ -1,0 +1,5 @@
+Monitor-Auswertung (259 Messungen, record_20261204_121642.csv)
+Hoechste Last: shoulder_pan 24%, shoulder_lift 37%, elbow_flex 32%, wrist_flex 51%, wrist_roll 41%, gripper 50%
+Niedrigste Spannung: 11.0 V
+AUFFAELLIGKEITEN (1, erste 30):
+     18.2s  Put the green block on the green square       gripper: Ueberlast (Last +20 %)

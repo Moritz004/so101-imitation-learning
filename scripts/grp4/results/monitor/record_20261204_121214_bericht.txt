@@ -1,0 +1,7 @@
+Monitor-Auswertung (198 Messungen, record_20261204_121214.csv)
+Hoechste Last: shoulder_pan 16%, shoulder_lift 62%, elbow_flex 70%, wrist_flex 30%, wrist_roll 19%, gripper 50%
+Niedrigste Spannung: 11.6 V
+AUFFAELLIGKEITEN (3, erste 30):
+      0.0s  Put the orange block on the orange square     shoulder_lift: weicht 19 Grad vom Ziel ab (Ziel -100, ist -81, Last +62 %)
+      0.0s  Put the orange block on the orange square     elbow_flex: weicht 27 Grad vom Ziel ab (Ziel 91, ist 64, Last -70 %)
+     11.7s  Put the orange block on the orange square     gripper: Ueberlast (Last +20 %)

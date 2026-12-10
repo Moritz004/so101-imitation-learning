@@ -1,0 +1,572 @@
+#!/usr/bin/env python
+"""Turm-Aufgabe: Planer, Aufnahme und autonomer Ablauf.
+
+Ablauf der Aufgabe
+  AUFBAU   gruen (Basis) -> orange/gelb -> gelb/orange
+           * Reihenfolge orange/gelb: Ist beim Start GELB sichtbar und ORANGE nicht, kommt gelb zuerst,
+             sonst orange.
+           * Liegt der naechste benoetigte Klotz verdeckt im Kasten, werden die Kloetze darueber
+             zuerst herausgenommen und auf ihre Farbflaeche gelegt ("weggelegt").
+           * Liegt ein falscher Klotz oben auf dem Turm, wird er auf seine Flaeche gelegt.
+  ANSCHAUEN  Turm 5 s stehen lassen, per Kamera die Reihenfolge pruefen
+  ABBAU    jeweils obersten Klotz vom Turm auf seine Farbflaeche, bis alle auf ihren Flaechen liegen
+
+Jeder Schritt ist eine kurze Teilaufgabe mit eigenem Task-Text (siehe TASKS). Das Modell
+(SmolVLA, sprachgesteuert) fuehrt eine Teilaufgabe aus, der Planer entscheidet per HSV, welche als
+Naechstes kommt, und prueft nach jedem Schritt, ob er geklappt hat.
+
+Unterbefehle (normalerweise ueber die Shell-Wrapper aufrufen, die config.sh laden):
+    plan     Szene einmal ansehen, naechsten Schritt anzeigen (zum Testen der Erkennung)
+    record   Demonstrationen aufnehmen; der Planer schlaegt die passende Teilaufgabe vor
+    run      Autonomer Ablauf mit trainiertem Modell + Auswertung (--manual: ihr spielt das Modell)
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+import cv2
+
+import look as box_look
+from vision import BLOCKS, DEFAULT_CONFIG, Scene, draw, grab_frame, load_config, observe
+
+HERE = Path(__file__).resolve().parent
+HOLD_SECONDS = 5
+# von sort.py ueberschrieben (gleiche Maschinerie, andere Aufgabe)
+RESULT_PREFIX = "tower"
+START_HINT = "Kloetze in den Kasten legen"
+SUMMARY = [("tower_built", "Turm gebaut"), ("tower_ok", "Turm korrekt"), ("completed", "komplett")]
+
+
+# --------------------------------------------------------------------------- Teilaufgaben
+
+
+def task_tower(color: str) -> str:
+    if color == BLOCKS[0]:
+        return f"Place the {color} block as the base of the tower"
+    return f"Put the {color} block on top of the tower"
+
+
+def task_square(color: str) -> str:
+    return f"Put the {color} block on the {color} square"
+
+
+TASKS = [task_tower(c) for c in BLOCKS] + [task_square(c) for c in BLOCKS]
+
+
+# --------------------------------------------------------------------------- Planer
+
+
+@dataclass
+class State:
+    order: list[str] = field(default_factory=list)  # Ziel-Reihenfolge des Turms, unten -> oben
+    phase: str = "build"  # build | unbuild
+    tower_ok: bool | None = None  # Ergebnis der Pruefung beim Anschauen
+    aside: set[str] = field(default_factory=set)  # auf ihre Farbflaeche gelegt (Gedaechtnis, keine Kamera)
+    stowed: set[str] = field(default_factory=set)  # in die Box verstaut (Sortier-Aufgabe)
+
+
+@dataclass
+class Step:
+    kind: str  # move | hold | done | help
+    color: str | None = None
+    target: str | None = None  # tower | square
+    reason: str = ""
+
+    @property
+    def task(self) -> str | None:
+        if self.kind != "move" or self.color is None:
+            return None
+        return task_tower(self.color) if self.target == "tower" else task_square(self.color)
+
+    def describe(self) -> str:
+        if self.kind == "move":
+            return f"{self.task}   ({self.reason})" if self.reason else str(self.task)
+        return {"hold": "Turm fertig -> 5 s anschauen", "done": "Fertig, alle Kloetze auf ihren Flaechen"}.get(
+            self.kind, f"Hilfe noetig: {self.reason}"
+        )
+
+
+def decide_order(scene: Scene) -> list[str]:
+    # "gesehen" = irgendwo sichtbar, auch teilweise verdeckt in der Box.
+    # Sind beide sichtbar, kommt der zuerst, der weiter oben liegt (freier).
+    def visible(c: str) -> bool:
+        return scene.location.get(c) is not None
+
+    if visible("yellow") and visible("orange"):
+        yellow_first = scene.free.get("yellow", True) and not scene.free.get("orange", True)
+    else:
+        yellow_first = visible("yellow")
+    return ["green"] + (["yellow", "orange"] if yellow_first else ["orange", "yellow"])
+
+
+def remember(scene: Scene, state: State) -> None:
+    """Die Uebersichtskamera prueft nur den Turm. Ein Klotz, der weder im Turm noch in der Box zu
+    sehen ist und den wir auf seine Farbflaeche gelegt haben, gilt als dort liegend."""
+    for c in BLOCKS:
+        where = scene.location.get(c)
+        if where in ("tower", "box"):
+            state.aside.discard(c)
+        elif where is None and c in state.aside:
+            scene.location[c] = f"square_{c}"
+
+
+def plan(scene: Scene, state: State) -> Step:
+    remember(scene, state)
+    if not state.order:
+        state.order = decide_order(scene)
+    tower, loc = scene.tower, scene.location
+
+    if state.phase == "build":
+        # falscher Klotz im Turm -> oberster runter
+        if tower and tower != state.order[: len(tower)]:
+            return Step("move", tower[-1], "square", "falscher Klotz oben auf dem Turm")
+        if len(tower) == len(state.order):
+            return Step("hold")
+        need = state.order[len(tower)]
+        where = loc.get(need)
+        if where is not None and where != "box":
+            return Step("move", need, "tower", f"liegt auf {where}")
+        if where == "box" and scene.free.get(need):
+            return Step("move", need, "tower", "liegt frei im Kasten")
+        # benoetigter Klotz verdeckt -> oben liegende Kloetze aus dem Kasten weglegen
+        blockers = [c for c in BLOCKS if c != need and c not in tower and loc.get(c) == "box"]
+        centers = getattr(scene, "box_centers", {})
+
+        def blocker_rank(c: str) -> tuple[float, float]:
+            # zuerst den Klotz, der am naechsten am verdeckten liegt (von oben gesehen), dann den freiesten
+            if need in centers and c in centers:
+                (x1, y1), (x2, y2) = centers[need], centers[c]
+                dist = ((x1 - x2) ** 2 + (y1 - y2) ** 2) ** 0.5
+            else:
+                dist = float("inf")
+            return (0 if scene.free.get(c) else 1, dist if dist != float("inf") else -scene.free_score.get(c, 0))
+
+        blockers.sort(key=blocker_rank)
+        if blockers:
+            return Step("move", blockers[0], "square", f"{need} ist verdeckt, {blockers[0]} liegt darueber")
+        if where == "box":
+            return Step("move", need, "tower", "teilweise verdeckt, aber nichts anderes darueber")
+        return Step("help", reason=f"{need} ist nicht zu sehen")
+
+    # Abbau
+    if tower:
+        return Step("move", tower[-1], "square", "oberster Klotz im Turm")
+    for c in BLOCKS:
+        if loc.get(c) != f"square_{c}":
+            if loc.get(c) is None:
+                return Step("help", reason=f"{c} ist nicht zu sehen")
+            return Step("move", c, "square", f"liegt noch auf {loc.get(c)}")
+    return Step("done")
+
+
+def step_succeeded(step: Step, scene: Scene) -> bool:
+    if step.target == "tower":
+        return bool(scene.tower) and scene.tower[-1] == step.color
+    # Farbflaeche: wird nicht angeschaut -> geschafft, wenn der Klotz weder im Turm noch in der Box ist
+    return scene.location.get(step.color) not in ("tower", "box")
+
+
+# --------------------------------------------------------------------------- Hilfen
+
+
+class Env:
+    """Hardware-Einstellungen, von den Shell-Wrappern aus config.sh exportiert."""
+
+    def __init__(self) -> None:
+        g = os.environ.get
+        self.follower_port = g("FOLLOWER_PORT", "/dev/so101_follower")
+        self.follower_id = g("FOLLOWER_ID", "grp4_follower")
+        self.leader_port = g("LEADER_PORT", "/dev/so101_leader")
+        self.leader_id = g("LEADER_ID", "grp4_leader")
+        self.cameras = g("CAMERAS", "")
+        self.top_cam = g("TOP_CAM", "")
+        self.fps = g("FPS", "30")
+        if not self.cameras:
+            sys.exit("CAMERAS nicht gesetzt - bitte ueber record_tower.sh / run_tower.sh starten.")
+
+    def robot_args(self) -> list[str]:
+        return [
+            "--robot.type=so101_follower",
+            f"--robot.port={self.follower_port}",
+            f"--robot.id={self.follower_id}",
+            f"--robot.cameras={self.cameras}",
+        ]
+
+
+def merge_box_view(scene: Scene, top: Scene) -> None:
+    """Was in der Box liegt, kommt aus der Ansicht von oben (Greifer-Kamera)."""
+    scene.box_centers = {c: top.blobs[c][0].center for c in BLOCKS if top.blobs.get(c)}  # type: ignore[attr-defined]
+    for c in BLOCKS:
+        if scene.location.get(c) in ("tower",) or str(scene.location.get(c)).startswith("square_"):
+            continue  # Turm / Farbflaeche sieht die Uebersichtskamera
+        if top.location.get(c) == "box":
+            scene.location[c] = "box"
+            scene.free[c] = top.free.get(c, False)
+            scene.free_score[c] = top.free_score.get(c, 0.0)
+        elif scene.location.get(c) == "box":
+            scene.location[c] = None  # von oben nicht zu sehen -> komplett verdeckt
+
+
+def look(cfg: dict, save: Path | None = None, text: str | None = None, box: bool | str = True) -> Scene:
+    """Uebersichtskamera; falls eingerichtet und noetig zusaetzlich von oben in die Box schauen."""
+    frame = grab_frame(cfg)
+    scene = observe(frame, cfg)
+    scene.frame = frame  # type: ignore[attr-defined]
+    # box=True: fuer die Planung (abschaltbar ueber _plan_box_look), box="check": Erfolgskontrolle
+    wanted = box == "check" or (box is True and cfg.get("_plan_box_look", True))
+    if wanted and cfg.get("_use_wrist") and any(scene.location.get(c) in ("box", None, "elsewhere") for c in BLOCKS):
+        if cfg.get("_confirm_moves"):
+            ask("Arm faehrt jetzt ueber die Box und schaut hinein. Weg frei? Enter ")
+        print("(Arm faehrt kurz ueber die Box und schaut hinein ...)")
+        box_img = save.with_name(save.stem + "_box.jpg") if save is not None else None
+        merge_box_view(scene, box_look.look_box(box_img))
+    if save is not None:
+        save.parent.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(save), draw(frame, scene, text))
+    return scene
+
+
+def ask(prompt: str) -> str:
+    try:
+        return input(prompt).strip().lower()
+    except EOFError:
+        return "q"
+
+
+def vision_cfg(args: argparse.Namespace) -> dict:
+    cfg = load_config(args.config)
+    zones = ["workspace", "tower"] + ([] if cfg.get("tower_only", True) else [f"square_{c}" for c in BLOCKS])
+    missing = [z for z in zones if z not in cfg["zones"]]
+    missing += [f"Referenzflaeche {c}" for c in BLOCKS if not cfg["ref_area"].get(c)]
+    if missing:
+        sys.exit(f"{args.config}: es fehlt {', '.join(missing)}. Zuerst `python vision.py calibrate`.")
+    cam = os.environ.get("TOP_CAM")
+    if cam:
+        cfg["camera"] = cam
+    cfg["_use_wrist"] = box_look.enabled() and not getattr(args, "no_wrist", False)
+    if box_look.POSE_FILE.exists() and not box_look.WRIST_CONFIG.exists():
+        print("HINWEIS: Schau-Position vorhanden, aber Greifer-Kamera nicht kalibriert -> "
+              "`python look.py calibrate`. Bis dahin nur Uebersichtskamera.")
+    print("Box-Ansicht von oben:", "AN" if cfg["_use_wrist"] else "aus (nur Uebersichtskamera)")
+    if not cfg["_use_wrist"] and cfg.get("tower_only", True):
+        print("ACHTUNG: Die Uebersichtskamera schaut nur auf den Turm-Platz - ohne Box-Ansicht von oben "
+              "sieht niemand die Kloetze in der Box.")
+    return cfg
+
+
+# --------------------------------------------------------------------------- plan
+
+
+def cmd_plan(args: argparse.Namespace) -> None:
+    cfg = vision_cfg(args)
+    out = HERE / "results" / "plan.jpg"
+    scene = look(cfg, out)
+    state = State(phase=args.phase)
+    step = plan(scene, state)
+    cv2.imwrite(str(out), draw(scene.frame, scene, step.describe()))  # type: ignore[attr-defined]
+    print(json.dumps(scene.summary(), indent=2))
+    print(f"Turm-Reihenfolge: {' > '.join(state.order)}")
+    print(f"Naechster Schritt: {step.describe()}")
+    print(f"Bild: {out}")
+
+
+# --------------------------------------------------------------------------- record
+
+
+def task_counts(log: Path) -> dict[str, int]:
+    counts = dict.fromkeys(TASKS, 0)
+    if log.exists():
+        with log.open() as f:
+            for row in csv.DictReader(f):
+                counts[row["task"]] = counts.get(row["task"], 0) + int(row["after"]) - int(row["before"])
+    return counts
+
+
+def dataset_episodes(root: Path) -> int:
+    info = root / "meta" / "info.json"
+    return json.loads(info.read_text())["total_episodes"] if info.exists() else 0
+
+
+def cmd_record(args: argparse.Namespace) -> None:
+    env, cfg = Env(), vision_cfg(args)
+    cfg["_confirm_moves"] = True  # beim Aufnehmen bewegt sich der Arm nie ohne Bestaetigung
+    root = Path(os.environ.get("DATASET_ROOT", HERE / "datasets" / "tower"))
+    repo_id = os.environ.get("DATASET_REPO_ID", "local/grp4_tower")
+    log = root.parent / f"{root.name}_tasks.csv"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    if not log.exists():
+        log.write_text("time,task,before,after\n")
+
+    mon_dir = HERE / "results" / "monitor"
+    mon_log = mon_dir / f"record_{datetime.now():%Y%m%d_%H%M%S}.csv"
+    print(f"Motor-Ueberwachung waehrend der Aufnahme -> {mon_log}")
+    try:
+        state = State()
+        while True:
+            counts = task_counts(log)
+            print(f"\n=== Datensatz {root.name}: {dataset_episodes(root)} Episoden ===")
+            for i, t in enumerate(TASKS, 1):
+                print(f"  [{i}] {counts[t]:3d}  {t}")
+
+            scene = look(cfg)
+            step = plan(scene, state)
+            print(f"\nTurm: {' > '.join(scene.tower) or '-'}   Ziel: {' > '.join(state.order)}   Phase: {state.phase}")
+            print(f"Vorschlag: {step.describe()}")
+
+            if step.kind == "hold":
+                ask("Turm fertig. Enter -> Abbau-Phase ")
+                state.phase = "unbuild"
+                continue
+            if step.kind == "done":
+                ask(f"Sequenz fertig! {START_HINT} (andere Anordnung!), dann Enter ")
+                state = State()
+                continue
+
+            ans = ask(
+                "Enter = Vorschlag aufnehmen | 1-6 = andere Teilaufgabe | n = neue Sequenz | "
+                "a = Abbau-Phase | q = Ende\n> "
+            )
+            if ans == "q":
+                break
+            if ans == "n":
+                state = State()
+                continue
+            if ans == "a":
+                state.phase = "unbuild"
+                continue
+            if ans.isdigit() and 1 <= int(ans) <= len(TASKS):
+                task = TASKS[int(ans) - 1]
+            elif ans == "" and step.task:
+                task = step.task
+            else:
+                print("Kein Vorschlag moeglich - bitte Nummer waehlen.")
+                continue
+
+            before = dataset_episodes(root)
+            cmd = [
+                sys.executable,
+                str(HERE / "record_monitored.py"),  # = lerobot-record + Motor-Ueberwachung
+                *env.robot_args(),
+                "--teleop.type=so101_leader",
+                f"--teleop.port={env.leader_port}",
+                f"--teleop.id={env.leader_id}",
+                "--display_data=true",
+                "--play_sounds=false",
+                f"--dataset.repo_id={repo_id}",
+                f"--dataset.root={root}",
+                "--dataset.no_stamp=true",
+                f"--dataset.single_task={task}",
+                f"--dataset.num_episodes={args.block}",
+                f"--dataset.fps={env.fps}",
+                f"--dataset.episode_time_s={args.episode_time}",
+                f"--dataset.reset_time_s={args.reset_time}",
+                "--dataset.push_to_hub=false",
+                "--dataset.streaming_encoding=true",
+                f"--resume={'true' if (root / 'meta').exists() else 'false'}",
+            ]
+            print(f"\n>>> Aufnahme: \"{task}\"  ({args.block} Episode(n))")
+            print("    Episode endet NUR mit PFEIL RECHTS (Pfeil links = verwerfen + neu, Esc = Stopp).")
+            if subprocess.run(cmd, env=os.environ | {"MONITOR_LOG": str(mon_log), "MONITOR_TASK": task,
+                                                 "CONFIRM_RETURN": "1"}).returncode != 0:
+                print("WARNUNG: lerobot-record mit Fehler beendet - bisher Gespeichertes bleibt erhalten.")
+            with log.open("a") as f:
+                f.write(f"{datetime.now():%F_%T},{task},{before},{dataset_episodes(root)}\n")
+            for c in BLOCKS:  # Gedaechtnis: Klotz liegt jetzt auf seiner Farbflaeche / in der Box
+                if task == task_square(c):
+                    state.aside.add(c)
+                if task == f"Put the {c} block into the box":
+                    state.aside.discard(c)
+                    state.stowed.add(c)
+    finally:
+        if mon_log.exists():
+            from record_monitored import report
+
+            text = report(mon_log)
+            out = mon_log.with_name(mon_log.stem + "_bericht.txt")
+            out.write_text(text + "\n")
+            print("\n" + text + f"\n\nGespeichert: {out}\n            {mon_log}")
+
+
+# --------------------------------------------------------------------------- run / Evaluation
+
+
+def execute(step: Step, args: argparse.Namespace, env: Env | None) -> None:
+    if args.manual:
+        ask(f"[manuell] Bitte ausfuehren: {step.task}  -> Enter ")
+        return
+    assert env is not None
+    cmd = [
+        "lerobot-rollout",
+        "--strategy.type=base",
+        f"--policy.path={args.model}",
+        *env.robot_args(),
+        f"--task={step.task}",
+        *([f"--rename_map={os.environ['SMOLVLA_RENAME']}"]
+          if os.environ.get("SMOLVLA_RENAME") and '"type": "smolvla"' in (Path(args.model) / "config.json").read_text()
+          else []),
+        f"--duration={args.duration}",
+        f"--fps={env.fps}",
+        "--play_sounds=false",
+    ]
+    print(f">>> Modell: \"{step.task}\" ({args.duration} s)")
+    if subprocess.run(cmd).returncode != 0:
+        print("WARNUNG: lerobot-rollout mit Fehler beendet")
+
+
+def run_once(run_id: int, args: argparse.Namespace, cfg: dict, env: Env | None, img_dir: Path, step_rows: list) -> dict:
+    state = State()
+    result = {"tower_built": False, "tower_ok": False, "completed": False, "steps": 0, "failed": 0, "help": 0}
+    t0 = time.time()
+    attempts: dict[str, int] = {}
+
+    for _ in range(args.max_steps):
+        scene = look(cfg)
+        step = plan(scene, state)
+        print(f"\nTurm: {' > '.join(scene.tower) or '-'}  Ziel: {' > '.join(state.order)}  -> {step.describe()}")
+
+        if step.kind == "done":
+            result["completed"] = True
+            break
+        if step.kind == "hold":
+            result["tower_built"] = True
+            print(f"Turm steht - {HOLD_SECONDS} s anschauen ...")
+            time.sleep(HOLD_SECONDS)
+            scene = look(cfg, img_dir / f"run{run_id:02d}_tower.jpg", "Turm", box=False)
+            state.tower_ok = scene.tower == state.order
+            result["tower_ok"] = state.tower_ok
+            print(f"Turm-Pruefung: {scene.tower} -> {'OK' if state.tower_ok else 'FALSCH'}")
+            if not state.tower_ok and ask("Turm nicht korrekt erkannt. Trotzdem abbauen? [j/N] ") != "j":
+                break
+            state.phase = "unbuild"
+            continue
+        if step.kind == "help":
+            result["help"] += 1
+            if ask(f"{step.reason}. Bitte von Hand korrigieren, Enter = weiter, a = abbrechen ") == "a":
+                break
+            continue
+
+        key = step.task or ""
+        attempts[key] = attempts.get(key, 0) + 1
+        execute(step, args, env)
+        result["steps"] += 1
+        from_box = scene.location.get(step.color) == "box"  # dann nachher auch in die Box schauen
+        after = look(cfg, img_dir / f"run{run_id:02d}_step{result['steps']:02d}.jpg", step.task,
+                     box="check" if (from_box and step.target == "square") or step.target == "box" else False)
+        ok = step_succeeded(step, after)
+        if ok and step.target == "square" and step.color:
+            state.aside.add(step.color)
+        if ok and step.target == "box" and step.color:
+            state.aside.discard(step.color)
+            state.stowed.add(step.color)
+        step_rows.append([run_id, result["steps"], step.task, attempts[key], int(ok)])
+        if ok:
+            attempts[key] = 0  # naechstes Mal wieder Versuch 1
+        print(f"Ergebnis: {'OK' if ok else 'NICHT geschafft'}")
+        if not ok:
+            result["failed"] += 1
+            if attempts[key] > args.retries:
+                result["help"] += 1
+                if ask(f"{args.retries} Wiederholungen ohne Erfolg. Von Hand korrigieren + Enter, a = abbrechen ") == "a":
+                    break
+                attempts[key] = 0
+
+    result["order"] = ">".join(state.order)
+    result["seconds"] = int(time.time() - t0)
+    return result
+
+
+def cmd_run(args: argparse.Namespace) -> None:
+    cfg = vision_cfg(args)
+    env = None if args.manual else Env()
+    if not args.manual:
+        model = Path(args.model)
+        if (model / "checkpoints" / "last" / "pretrained_model").is_dir():
+            model = model / "checkpoints" / "last" / "pretrained_model"
+        if not (model / "config.json").exists():
+            sys.exit(f"Kein Modell in {model}")
+        args.model = str(model)
+    name = "manuell" if args.manual else Path(args.model).as_posix().split("/checkpoints/")[0].split("/")[-1]
+
+    res_dir = HERE / "results"
+    stamp = f"{datetime.now():%Y%m%d_%H%M%S}"
+    img_dir = res_dir / "images" / f"{name}_{args.condition}_{stamp}"
+    runs_csv, steps_csv = res_dir / f"{RESULT_PREFIX}_runs.csv", res_dir / f"{RESULT_PREFIX}_steps.csv"
+    res_dir.mkdir(parents=True, exist_ok=True)
+    fields = ["time", "model", "condition", "run", "order", "tower_built", "tower_ok", "completed",
+              "steps", "failed", "help", "seconds"]  # fmt: skip
+    if not runs_csv.exists():
+        runs_csv.write_text(",".join(fields) + "\n")
+    if not steps_csv.exists():
+        steps_csv.write_text("time,model,condition,run,step,task,attempt,success\n")
+
+    results = []
+    for run_id in range(1, args.runs + 1):
+        if ask(f"\n===== Lauf {run_id}/{args.runs}: {START_HINT}, Enter (q = Ende) ") == "q":
+            break
+        step_rows: list = []
+        r = run_once(run_id, args, cfg, env, img_dir, step_rows)
+        results.append(r)
+        with runs_csv.open("a") as f:
+            csv.writer(f).writerow([stamp, name, args.condition, run_id] + [r[k] for k in fields[4:]])
+        with steps_csv.open("a") as f:
+            csv.writer(f).writerows([[stamp, name, args.condition, *row] for row in step_rows])
+        print(f"Lauf {run_id}: komplett {'ja' if r['completed'] else 'nein'}, Eingriffe {r['help']}")
+
+    if results:
+        n = len(results)
+        print(f"\n===== Auswertung {name} / {args.condition} ({n} Laeufe) =====")
+        for key, label in SUMMARY:
+            k = sum(bool(r[key]) for r in results)
+            print(f"  {label:<14} {k}/{n} ({100 * k / n:.0f} %)")
+        k = sum(r["completed"] and r["help"] == 0 for r in results)
+        print(f"  {'ohne Eingriff':<14} {k}/{n} ({100 * k / n:.0f} %)")
+        print(f"Details: {runs_csv}, {steps_csv}, Bilder: {img_dir}")
+
+
+# --------------------------------------------------------------------------- CLI
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    pl = sub.add_parser("plan")
+    pl.add_argument("--no-wrist", action="store_true", help="nicht mit der Greifer-Kamera in die Box schauen")
+    pl.add_argument("--phase", choices=["build", "unbuild"], default="build")
+
+    r = sub.add_parser("record")
+    r.add_argument("--no-wrist", action="store_true", help="nicht mit der Greifer-Kamera in die Box schauen")
+    r.add_argument("--block", type=int, default=1, help="Episoden pro Aufnahme-Block (gleiche Teilaufgabe)")
+    r.add_argument("--episode-time", type=float, default=600,
+                   help="Sekunden; Standard 600 = Episode endet praktisch nur mit Pfeil rechts")
+    r.add_argument("--reset-time", type=float, default=10)
+
+    ru = sub.add_parser("run")
+    ru.add_argument("--no-wrist", action="store_true", help="nicht mit der Greifer-Kamera in die Box schauen")
+    ru.add_argument("--model", help="Trainiertes Modell (outputs/<name>)")
+    ru.add_argument("--manual", action="store_true", help="Ohne Modell: ihr fuehrt die Schritte aus")
+    ru.add_argument("--runs", type=int, default=10)
+    ru.add_argument("--duration", type=float, default=20, help="Sekunden pro Teilaufgabe")
+    ru.add_argument("--retries", type=int, default=2, help="Wiederholungen pro Schritt vor Eingriff")
+    ru.add_argument("--max-steps", type=int, default=25)
+    ru.add_argument("--condition", default="normal", help="Bezeichnung fuer Robustheitstests")
+
+    args = p.parse_args()
+    if args.cmd == "run" and not args.manual and not args.model:
+        p.error("run braucht --model (oder --manual)")
+    {"plan": cmd_plan, "record": cmd_record, "run": cmd_run}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    main()

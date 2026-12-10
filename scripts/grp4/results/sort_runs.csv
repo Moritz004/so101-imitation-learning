@@ -1,0 +1,2 @@
+time,model,condition,run,order,tower_built,tower_ok,completed,steps,failed,help,seconds
+20261204_115631,manuell,normal,1,green>orange>yellow,False,False,True,6,0,0,106

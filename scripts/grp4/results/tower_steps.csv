@@ -1,0 +1,8 @@
+time,model,condition,run,step,task,attempt,success
+20261204_112955,manuell,normal,1,1,Put the yellow block on the yellow square,1,1
+20261204_112955,manuell,normal,1,2,Place the green block as the base of the tower,1,1
+20261204_112955,manuell,normal,1,3,Put the yellow block on top of the tower,1,1
+20261204_112955,manuell,normal,1,4,Put the orange block on top of the tower,1,1
+20261204_112955,manuell,normal,1,5,Put the orange block on the orange square,1,1
+20261204_112955,manuell,normal,1,6,Put the yellow block on the yellow square,2,1
+20261204_112955,manuell,normal,1,7,Put the green block on the green square,1,1

@@ -1,0 +1,86 @@
+{
+  "camera": "/dev/top_camera",
+  "width": 640,
+  "height": 480,
+  "min_area": 197,
+  "present_ratio": 0.4,
+  "free_ratio": 0.75,
+  "box_color": "blue",
+  "colors": {
+    "green": [
+      60,
+      76,
+      37,
+      255,
+      46,
+      255
+    ],
+    "orange": [
+      1,
+      17,
+      160,
+      255,
+      109,
+      255
+    ],
+    "yellow": [
+      16,
+      32,
+      206,
+      255,
+      115,
+      255
+    ],
+    "blue": [
+      95,
+      130,
+      120,
+      255,
+      40,
+      255
+    ]
+  },
+  "ref_area": {
+    "green": 453,
+    "orange": 257,
+    "yellow": 266
+  },
+  "zones": {
+    "tower": [
+      413,
+      220,
+      475,
+      278
+    ],
+    "square_green": [
+      299,
+      295,
+      348,
+      330
+    ],
+    "square_orange": [
+      305,
+      247,
+      356,
+      288
+    ],
+    "square_yellow": [
+      302,
+      350,
+      355,
+      393
+    ],
+    "workspace": [
+      247,
+      140,
+      561,
+      403
+    ]
+  },
+  "colors_ok": [
+    "blue",
+    "green",
+    "orange",
+    "yellow"
+  ]
+}
