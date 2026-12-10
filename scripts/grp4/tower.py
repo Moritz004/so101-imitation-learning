@@ -360,7 +360,7 @@ def cmd_record(args: argparse.Namespace) -> None:
                 "--teleop.type=so101_leader",
                 f"--teleop.port={env.leader_port}",
                 f"--teleop.id={env.leader_id}",
-                "--display_data=true",
+                "--display_data=false",  # Rerun-Fenster stuerzt hier ab -> live_view.py zeigt die Kameras
                 "--play_sounds=false",
                 f"--dataset.repo_id={repo_id}",
                 f"--dataset.root={root}",
@@ -405,9 +405,47 @@ def execute(step: Step, args: argparse.Namespace, env: Env | None) -> None:
         ask(f"[manuell] Bitte ausfuehren: {step.task}  -> Enter ")
         return
     assert env is not None
+    rec: list[str] = []
+    if args.record:
+        # Jeden Modell-Versuch als Episode (Videos beider Kameras + Gelenkwinkel) speichern
+        root = Path(args.record)
+        rec = [
+            "--strategy.type=episodic",
+            f"--dataset.repo_id=local/{root.name}",
+            f"--dataset.root={root}",
+            f"--dataset.single_task={step.task}",
+            "--dataset.num_episodes=1",
+            f"--dataset.episode_time_s={args.duration}",
+            "--dataset.reset_time_s=0",
+            f"--dataset.fps={env.fps}",
+            "--dataset.push_to_hub=false",
+            "--dataset.streaming_encoding=true",
+            f"--resume={'true' if (root / 'meta').exists() else 'false'}",
+        ]
+    if args.dagger:
+        # Korrektur-Modus: Modell faehrt; Leertaste = Pause (Leader wird zum Follower gefahren),
+        # Tab = Korrektur mit dem Leader aufnehmen / beenden. Nur die Korrekturen werden gespeichert.
+        root = HERE / "datasets" / "sort_dagger"
+        rec = [
+            "--strategy.type=dagger",
+            "--teleop.type=so101_leader",
+            f"--teleop.port={env.leader_port}",
+            f"--teleop.id={env.leader_id}",
+            f"--dataset.repo_id=local/{root.name}",
+            f"--dataset.root={root}",
+            f"--dataset.single_task={step.task}",
+            "--dataset.num_episodes=50",
+            f"--dataset.fps={env.fps}",
+            "--dataset.push_to_hub=false",
+            "--dataset.streaming_encoding=true",
+            f"--resume={'true' if (root / 'meta').exists() else 'false'}",
+        ]
     cmd = [
-        "lerobot-rollout",
-        "--strategy.type=base",
+        sys.executable,
+        str(HERE / "rollout_smooth.py"),  # = lerobot-rollout + Glaettung gegen Zittern
+        *(rec or ["--strategy.type=base"]),
+        f"--interpolation_multiplier={args.interp}",
+        *(["--inference.type=rtc"] if args.rtc else []),
         f"--policy.path={args.model}",
         *env.robot_args(),
         f"--task={step.task}",
@@ -419,7 +457,9 @@ def execute(step: Step, args: argparse.Namespace, env: Env | None) -> None:
         "--play_sounds=false",
     ]
     print(f">>> Modell: \"{step.task}\" ({args.duration} s)")
-    if subprocess.run(cmd).returncode != 0:
+    if args.dagger:
+        print("    LEERTASTE = Modell pausieren (Leader uebernimmt)  |  TAB = Korrektur aufnehmen an/aus  |  Esc = Stopp")
+    if subprocess.run(cmd, env=os.environ | {"SMOOTH_ALPHA": str(args.smooth)}).returncode != 0:
         print("WARNUNG: lerobot-rollout mit Fehler beendet")
 
 
@@ -499,6 +539,10 @@ def cmd_run(args: argparse.Namespace) -> None:
 
     res_dir = HERE / "results"
     stamp = f"{datetime.now():%Y%m%d_%H%M%S}"
+    if args.record == "auto":
+        args.record = str(HERE / "datasets" / "eval" / f"{name}_{stamp}")
+    if args.record:
+        print(f"Aufzeichnung der Modell-Versuche -> {args.record}")
     img_dir = res_dir / "images" / f"{name}_{args.condition}_{stamp}"
     runs_csv, steps_csv = res_dir / f"{RESULT_PREFIX}_runs.csv", res_dir / f"{RESULT_PREFIX}_steps.csv"
     res_dir.mkdir(parents=True, exist_ok=True)
@@ -561,6 +605,15 @@ def main() -> None:
     ru.add_argument("--retries", type=int, default=2, help="Wiederholungen pro Schritt vor Eingriff")
     ru.add_argument("--max-steps", type=int, default=25)
     ru.add_argument("--condition", default="normal", help="Bezeichnung fuer Robustheitstests")
+    ru.add_argument("--smooth", type=float, default=0.35,
+                    help="Glaettung gegen Zittern: 1 = aus, 0.35 = Standard, kleiner = ruhiger/traeger")
+    ru.add_argument("--interp", type=int, default=2,
+                    help="Zwischenschritte pro Modell-Aktion (LeRobot interpolation_multiplier), 1 = aus")
+    ru.add_argument("--rtc", action="store_true", help="Real-Time Chunking: weichere Uebergaenge zwischen Aktions-Bloecken")
+    ru.add_argument("--dagger", action="store_true",
+                    help="Korrektur-Modus: bei Fehlern mit dem Leader eingreifen -> datasets/sort_dagger")
+    ru.add_argument("--record", nargs="?", const="auto", default=None,
+                    help="Modell-Versuche als Video-Datensatz speichern (Standard: datasets/eval/<modell>_<zeit>)")
 
     args = p.parse_args()
     if args.cmd == "run" and not args.manual and not args.model:

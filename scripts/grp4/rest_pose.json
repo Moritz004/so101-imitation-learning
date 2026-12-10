@@ -1,0 +1,10 @@
+{
+  "joints": {
+    "shoulder_pan": 11.0,
+    "shoulder_lift": -100.0,
+    "elbow_flex": 95.0,
+    "wrist_flex": 71.0,
+    "wrist_roll": -13.0,
+    "gripper": 13.0
+  }
+}

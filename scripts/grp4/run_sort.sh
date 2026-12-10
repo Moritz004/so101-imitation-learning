@@ -18,8 +18,13 @@ if [[ " $* " == *" --manual "* ]]; then
         check_devices top
     fi
 else
-    check_devices follower top wrist
-    python "$GRP4_DIR/apply_calibration.py" follower || exit 1
+    if [[ " $* " == *" --dagger "* ]]; then
+        check_devices follower leader top wrist   # Korrektur-Modus braucht den Leader
+        python "$GRP4_DIR/apply_calibration.py" || exit 1
+    else
+        check_devices follower top wrist
+        python "$GRP4_DIR/apply_calibration.py" follower || exit 1
+    fi
 fi
 args=()
 while [[ $# -gt 0 ]]; do

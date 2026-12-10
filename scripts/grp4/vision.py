@@ -127,7 +127,8 @@ def in_rect(point: tuple[int, int], rect: list[int] | tuple[int, ...] | None, pa
     return min(x0, x1) - pad <= x <= max(x0, x1) + pad and min(y0, y1) - pad <= y <= max(y0, y1) + pad
 
 
-def color_mask(hsv: np.ndarray, rng: list[int]) -> np.ndarray:
+def color_mask(hsv: np.ndarray, rng: list[int], open_px: int = 5) -> np.ndarray:
+    """open_px: alles, was duenner ist (z. B. Klebeband-Linien), wird entfernt."""
     hmin, hmax, smin, smax, vmin, vmax = rng
     if hmin <= hmax:
         mask = cv2.inRange(hsv, (hmin, smin, vmin), (hmax, smax, vmax))
@@ -135,15 +136,14 @@ def color_mask(hsv: np.ndarray, rng: list[int]) -> np.ndarray:
         mask = cv2.inRange(hsv, (hmin, smin, vmin), (179, smax, vmax)) | cv2.inRange(
             hsv, (0, smin, vmin), (hmax, smax, vmax)
         )
-    kernel = np.ones((5, 5), np.uint8)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
-    return cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((open_px, open_px), np.uint8))
+    return cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
 
 
 def find_blobs(
-    hsv: np.ndarray, color: str, rng: list[int], min_area: int, workspace: list[int] | None = None
+    hsv: np.ndarray, color: str, rng: list[int], min_area: int, workspace: list[int] | None = None, open_px: int = 5
 ) -> list[Blob]:
-    n, _, stats, centroids = cv2.connectedComponentsWithStats(color_mask(hsv, rng))
+    n, _, stats, centroids = cv2.connectedComponentsWithStats(color_mask(hsv, rng, open_px))
     blobs = []
     for i in range(1, n):
         x, y, w, h, area = (int(v) for v in stats[i])
@@ -207,7 +207,7 @@ def observe(frame: np.ndarray, cfg: dict) -> Scene:
     for color in BLOCKS:
         if color not in cfg["colors"]:
             continue
-        blobs = find_blobs(hsv, color, cfg["colors"][color], cfg["min_area"], ws)
+        blobs = find_blobs(hsv, color, cfg["colors"][color], cfg["min_area"], ws, cfg.get("open_px", 5))
         scene.blobs[color] = blobs
         ref = scene.ref(color)
         present = max(cfg["min_area"], cfg["present_ratio"] * ref)
@@ -229,7 +229,7 @@ def observe(frame: np.ndarray, cfg: dict) -> Scene:
         in_tower = None
         if zones.get("tower"):
             t_min = max(cfg.get("tower_min_area", 50), cfg.get("tower_ratio", 0.15) * ref)
-            t_blobs = find_blobs(hsv, color, cfg["colors"][color], int(t_min), zones["tower"])
+            t_blobs = find_blobs(hsv, color, cfg["colors"][color], int(t_min), zones["tower"], cfg.get("open_px", 5))
             in_tower = t_blobs[0] if t_blobs else None
             if in_tower is not None:
                 tower_blob[color] = in_tower
@@ -572,7 +572,7 @@ def calibrate(cfg: dict, path: Path) -> None:
             img_label.image = tk_img  # type: ignore[attr-defined]
 
             hsv = cv2.cvtColor(cv2.GaussianBlur(frame, (5, 5), 0), cv2.COLOR_BGR2HSV)
-            mask = color_mask(hsv, cfg["colors"][color_var.get()])
+            mask = color_mask(hsv, cfg["colors"][color_var.get()], cfg.get("open_px", 5))
             masked = cv2.cvtColor(cv2.bitwise_and(frame, frame, mask=mask), cv2.COLOR_BGR2RGB)
             tk_mask = ImageTk.PhotoImage(Image.fromarray(cv2.resize(masked, (frame.shape[1] // 2, frame.shape[0] // 2))))
             mask_label.configure(image=tk_mask)

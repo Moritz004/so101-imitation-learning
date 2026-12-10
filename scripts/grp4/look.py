@@ -134,6 +134,12 @@ class Arm:
         self.bus.disconnect(disable_torque=True)
 
 
+def rest_pose() -> dict[str, float] | None:
+    """Feste Ruheposition (rest_pose.json), dorthin faehrt der Arm nach dem Schauen zurueck."""
+    f = HERE / "rest_pose.json"
+    return json.loads(f.read_text())["joints"] if f.exists() else None
+
+
 def load_pose() -> dict[str, float]:
     if not POSE_FILE.exists():
         sys.exit("Keine Schau-Position gespeichert. Zuerst: python look.py pose")
@@ -145,7 +151,7 @@ def look_box(save: Path | None = None) -> vision.Scene:
     cfg = wrist_config()
     arm = Arm()
     arm.connect()
-    home = arm.positions()
+    home = rest_pose() or arm.positions()
     try:
         pose = load_pose()
         arm.move_to(pose)
@@ -237,7 +243,7 @@ def cmd_calibrate() -> None:
     cfg = wrist_config()
     arm = Arm()
     arm.connect()
-    home = arm.positions()
+    home = rest_pose() or arm.positions()
     try:
         print("Fahre in die Schau-Position ...")
         pose = load_pose()

@@ -15,8 +15,9 @@ else
     python "$GRP4_DIR/apply_calibration.py" || exit 1
 fi
 
+start_viewer
 exec lerobot-teleoperate \
     --robot.type=so101_follower --robot.port="$FOLLOWER_PORT" --robot.id="$FOLLOWER_ID" \
     --robot.cameras="$CAMERAS" \
     --teleop.type=so101_leader --teleop.port="$LEADER_PORT" --teleop.id="$LEADER_ID" \
-    --fps="$FPS" --display_data=true "$@"
+    --fps="$FPS" --display_data=true $DISPLAY_ARGS "$@"

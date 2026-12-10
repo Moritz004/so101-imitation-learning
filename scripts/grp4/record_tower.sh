@@ -16,5 +16,6 @@ source "$(dirname "$0")/common.sh"
 [[ "${1:-}" =~ ^(-h|--help)$ ]] && { sed -n '2,14p' "$0"; exit 0; }
 check_devices follower leader top wrist
 python "$GRP4_DIR/apply_calibration.py" || exit 1
+start_live_view
 cd "$GRP4_DIR"
 exec python tower.py record "$@"

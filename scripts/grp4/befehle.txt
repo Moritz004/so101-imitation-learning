@@ -108,3 +108,13 @@ python sort.py plan            Test: was erkennt der Planer, was waere der naech
 ./train.sh --dataset datasets/sort --name smolvla_sort
 ./run_sort.sh --model outputs/smolvla_sort       10 autonome Laeufe -> results/sort_runs.csv
 python teleop_monitor.py       Teleop mit Motor-Ueberwachung (wenn der Arm absackt)
+
+AUTONOMER LAUF - Optionen (run_sort.sh)
+--------------------------------------------------------------------------
+--duration 30        Sekunden pro Teilaufgabe
+--record             Modell-Versuche als Video speichern -> datasets/eval/...
+--smooth 0.35        Glaettung gegen Zittern (1 = aus, kleiner = ruhiger/traeger, z.B. 0.2)
+--interp 2           Zwischenschritte zwischen Modell-Aktionen (1 = aus)
+--rtc                Real-Time Chunking (weichere Uebergaenge, experimentell)
+--dagger             Korrektur-Modus: LEERTASTE = Pause, TAB = Korrektur mit Leader aufnehmen
+                     -> datasets/sort_dagger (danach mit datasets/sort zusammenfuehren + neu trainieren)

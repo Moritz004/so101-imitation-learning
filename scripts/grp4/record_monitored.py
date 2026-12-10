@@ -82,6 +82,33 @@ def install_monitor(log_path: Path) -> None:
     SOFollower.get_observation = get_observation  # type: ignore[method-assign]
 
 
+LIVE_DIR = Path("/tmp/grp4_live")
+
+
+def install_live_frames() -> None:
+    """Kamerabilder 10x/s als JPG ablegen, live_view.py zeigt sie an (statt Rerun-Fenster)."""
+    import cv2
+    from lerobot.robots.so_follower.so_follower import SOFollower
+
+    LIVE_DIR.mkdir(exist_ok=True)
+    orig_obs = SOFollower.get_observation
+    st = {"n": 0}
+
+    def get_observation(self):  # type: ignore[no-untyped-def]
+        obs = orig_obs(self)
+        st["n"] += 1
+        if st["n"] % 3 == 0:
+            for cam in self.cameras:
+                img = obs.get(cam)
+                if img is not None:
+                    tmp = LIVE_DIR / f".{cam}.jpg"
+                    cv2.imwrite(str(tmp), cv2.cvtColor(img, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 80])
+                    os.replace(tmp, LIVE_DIR / f"{cam}.jpg")
+        return obs
+
+    SOFollower.get_observation = get_observation  # type: ignore[method-assign]
+
+
 def install_soft_landing() -> None:
     """Beim Verbinden liegt der Arm kraftlos in seiner Ruheposition -> die merken wir uns.
     Am Ende (disconnect) faehrt er sanft dorthin zurueck, BEVOR die Kraft abgeschaltet wird.
@@ -93,8 +120,20 @@ def install_soft_landing() -> None:
     def connect(self, *a, **kw):  # type: ignore[no-untyped-def]
         orig_connect(self, *a, **kw)
         try:
-            self._rest_pose = self.bus.sync_read("Present_Position", num_retry=3)
-            print("[Ruhe] Ruheposition gemerkt:", {k: round(v) for k, v in self._rest_pose.items()})
+            now = self.bus.sync_read("Present_Position", num_retry=3)
+            rest_file = Path(__file__).resolve().parent / "rest_pose.json"
+            if rest_file.exists():
+                import json
+
+                self._rest_pose = json.loads(rest_file.read_text())["joints"]
+                off = max(abs(now[j] - self._rest_pose[j]) for j in self._rest_pose if j != "gripper")
+                print("[Ruhe] feste Ruheposition aus rest_pose.json")
+                if off > 15:
+                    print(f"\n!!! [Ruhe] Der Follower steht NICHT in der Ruheposition (bis {off:.0f} Grad daneben).\n"
+                          "!!! Leader in die Ruheposition legen - der Follower folgt ihm gleich.\n")
+            else:
+                self._rest_pose = now
+                print("[Ruhe] Ruheposition gemerkt:", {k: round(v) for k, v in now.items()})
         except Exception as e:  # noqa: BLE001
             print(f"[Ruhe] konnte Ruheposition nicht lesen: {e}")
 
@@ -173,6 +212,7 @@ def main() -> None:
     if log:
         install_monitor(Path(log))
     install_soft_landing()
+    install_live_frames()
     from lerobot.scripts.lerobot_record import main as record_main
 
     sys.argv = ["lerobot-record"] + sys.argv[1:]
