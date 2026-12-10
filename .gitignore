@@ -1,0 +1,43 @@
+# --- Grosse Daten: NICHT ins Git (GitHub-Limit 100 MB pro Datei) ---
+# LeRobot-Datensätze, Trainings-Outputs und Checkpoints gehören auf den
+# Hugging Face Hub (siehe README, Abschnitt "Grosse Daten").
+outputs/
+datasets/
+data/
+checkpoints/
+wandb/
+.cache/
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.parquet
+*.arrow
+
+# Rohvideos aus Aufnahmen (Präsentationsvideos klein halten und in media/ ablegen)
+*.mkv
+*.avi
+
+# Kalibrierungen werden lokal von LeRobot gespeichert, Kopien bewusst in setup/calibration/ ablegen
+# (dort erlaubt)
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.ipynb_checkpoints/
+*.egg-info/
+
+# --- Secrets ---
+.env
+*.token
+hf_token*
+
+# --- System / Editor ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+~$*
