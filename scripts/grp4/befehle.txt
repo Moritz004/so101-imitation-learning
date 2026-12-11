@@ -161,3 +161,40 @@ python build_training_set.py --out datasets/sort_mix --all             bauen (da
 Quellen: Basis datasets/sort, Modell-Erfolge (run_sort.sh --record -> datasets/eval/*/outcome.csv),
          DAgger (datasets/sort_dagger), Farbtausch Box-Aufgaben, Tempo 0.8/1.2,
          grp3-Daten nur mit:  --grp3-calib <grp3_follower.json>
+
+==========================================================================
+ABLAUF NACH DEN 10 DURCHGAENGEN (60 Episoden) - Schritt fuer Schritt
+==========================================================================
+Einmalig vorher (falls noch nicht gemacht): weisses Papier ins Bild der Uebersichtskamera legen,
+python vision.py calibrate -> Zone "white" darueber ziehen -> Speichern  (Licht-Ausgleich)
+
+PHASE A: erstes Modell trainieren
+--------------------------------------------------------------------------
+git pull                                                  neuen Code holen
+python clean_dataset.py check datasets/sort               Ausreisser anzeigen, markierte Videos anschauen
+python clean_dataset.py fix datasets/sort --drop <Nr>     wirklich schlechte Episoden weglassen (optional)
+python build_training_set.py --out datasets/sort_mix --all --preview
+                                                          Vorschau in results/build_preview/ pruefen:
+                                                          Klotz sauber umgefaerbt? Wenn nicht: statt --all
+                                                          die Quellen einzeln angeben, ohne --recolor
+python build_training_set.py --out datasets/sort_mix --all
+                                                          bauen (~1 min / 1000 Bilder, also 1 h und mehr)
+                                                          grp3-Daten nur mit --grp3-calib <grp3_follower.json>
+                                                          (liegt vermutlich unter ~/.cache/huggingface/lerobot/calibration/,
+                                                          nur sinnvoll, wenn grp3 denselben Follower-Arm benutzt hat)
+./train.sh --dataset datasets/sort_mix --name smolvla_sort_mix      Training (einige Stunden)
+
+PHASE B: testen und dabei neue Daten sammeln
+--------------------------------------------------------------------------
+./run_sort.sh --model outputs/smolvla_sort_mix --record --judge --chunk 20
+                                                          10 Testlaeufe; Erfolge landen in datasets/eval/*
+./run_sort.sh --model outputs/smolvla_sort_mix --dagger   Fehler mit dem Leader korrigieren
+                                                          (LEERTASTE = Pause, TAB = Korrektur an/aus)
+
+PHASE C: neu bauen und nochmal trainieren
+--------------------------------------------------------------------------
+python build_training_set.py --out datasets/sort_mix --all     nimmt jetzt auch Modell-Erfolge + DAgger auf
+./train.sh --dataset datasets/sort_mix --name smolvla_sort_mix2
+./run_sort.sh --model outputs/smolvla_sort_mix2 --judge --chunk 20
+Vergleich smolvla_sort_mix vs. smolvla_sort_mix2: results/sort_runs.csv, results/sort_steps.csv
+Zusammensetzung des Datensatzes: datasets/sort_mix/quellen.json
