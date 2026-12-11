@@ -1,0 +1,17 @@
+Monitor-Auswertung (4432 Messungen, record_20261210_142242.csv)
+Hoechste Last: shoulder_pan 58%, shoulder_lift 76%, elbow_flex 81%, wrist_flex 58%, wrist_roll 80%, gripper 50%
+Niedrigste Spannung: 10.8 V
+AUFFAELLIGKEITEN (13, erste 30):
+      0.0s  Put the green block on the green square       shoulder_lift: weicht 44 Grad vom Ziel ab (Ziel -48, ist -92, Last -76 %)
+      0.0s  Put the green block on the green square       elbow_flex: weicht 46 Grad vom Ziel ab (Ziel 33, ist 79, Last +81 %)
+     15.2s  Put the green block on the green square       gripper: Ueberlast (Last +20 %)
+     70.8s  Put the orange block on the orange square     elbow_flex: weicht 18 Grad vom Ziel ab (Ziel 62, ist 80, Last +63 %)
+    109.5s  Put the orange block on the orange square     gripper: Ueberlast (Last +20 %)
+    197.1s  Put the yellow block on the yellow square     gripper: Ueberlast (Last +20 %)
+    229.9s  Put the yellow block on the yellow square     wrist_flex: weicht 16 Grad vom Ziel ab (Ziel 87, ist 71, Last -43 %)
+    274.9s  Put the green block into the box              gripper: Ueberlast (Last +20 %)
+    333.1s  Put the orange block into the box             gripper: Ueberlast (Last +20 %)
+    401.3s  Put the yellow block into the box             gripper: Ueberlast (Last +20 %)
+    505.1s  Put the green block on the green square       gripper: Ueberlast (Last +20 %)
+    583.2s  Put the orange block on the orange square     gripper: Ueberlast (Last +20 %)
+    679.4s  Put the yellow block on the yellow square     gripper: Ueberlast (Last +20 %)

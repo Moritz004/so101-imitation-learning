@@ -118,3 +118,11 @@ AUTONOMER LAUF - Optionen (run_sort.sh)
 --rtc                Real-Time Chunking (weichere Uebergaenge, experimentell)
 --dagger             Korrektur-Modus: LEERTASTE = Pause, TAB = Korrektur mit Leader aufnehmen
                      -> datasets/sort_dagger (danach mit datasets/sort zusammenfuehren + neu trainieren)
+
+# --- Claude als Schiedsrichter (braucht Internet + einmal: ant auth login, oder ANTHROPIC_API_KEY) ---
+./run_sort.sh --model outputs/smolvla_sort --duration 30 --judge      # Claude prueft jedes Schrittbild, Log: results/judge.csv
+python claude_judge.py results/images/<lauf>/run01_step01.jpg "Put the green block on the green square"   # Einzeltest
+
+# --- Mehr Daten ohne Aufnehmen: Bild-Augmentation ist im Training jetzt Standard (ohne Farbton) ---
+./train.sh --dataset datasets/sort --name smolvla_sort          # mit Augmentation
+./train.sh --dataset datasets/sort --name smolvla_sort --no-aug # ohne

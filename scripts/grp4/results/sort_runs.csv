@@ -1,2 +1,4 @@
 time,model,condition,run,order,tower_built,tower_ok,completed,steps,failed,help,seconds
 20261204_115631,manuell,normal,1,green>orange>yellow,False,False,True,6,0,0,106
+20261210_134924,smolvla_sort_test,normal,1,green>orange>yellow,False,False,False,6,6,2,329
+20261210_134924,smolvla_sort_test,normal,2,green>orange>yellow,False,False,False,3,3,1,418

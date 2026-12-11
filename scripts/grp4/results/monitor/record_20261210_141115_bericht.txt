@@ -1,0 +1,5 @@
+Monitor-Auswertung (2889 Messungen, record_20261210_141115.csv)
+Hoechste Last: shoulder_pan 36%, shoulder_lift 26%, elbow_flex 54%, wrist_flex 63%, wrist_roll 60%, gripper 50%
+Niedrigste Spannung: 10.8 V
+AUFFAELLIGKEITEN (1, erste 30):
+     37.2s  Put the green block on the green square       wrist_flex: weicht 17 Grad vom Ziel ab (Ziel 52, ist 68, Last -6 %)

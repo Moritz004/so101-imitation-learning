@@ -500,9 +500,14 @@ def run_once(run_id: int, args: argparse.Namespace, cfg: dict, env: Env | None, 
         execute(step, args, env)
         result["steps"] += 1
         from_box = scene.location.get(step.color) == "box"  # dann nachher auch in die Box schauen
-        after = look(cfg, img_dir / f"run{run_id:02d}_step{result['steps']:02d}.jpg", step.task,
+        img_path = img_dir / f"run{run_id:02d}_step{result['steps']:02d}.jpg"
+        after = look(cfg, img_path, step.task,
                      box="check" if (from_box and step.target == "square") or step.target == "box" else False)
         ok = step_succeeded(step, after)
+        if getattr(args, "judge", False) and step.task:
+            import claude_judge
+
+            ok = claude_judge.decide(step.task, ok, after.frame, cfg, img_path)  # type: ignore[attr-defined]
         if ok and step.target == "square" and step.color:
             state.aside.add(step.color)
         if ok and step.target == "box" and step.color:
@@ -609,6 +614,8 @@ def main() -> None:
                     help="Glaettung gegen Zittern: 1 = aus, 0.35 = Standard, kleiner = ruhiger/traeger")
     ru.add_argument("--interp", type=int, default=2,
                     help="Zwischenschritte pro Modell-Aktion (LeRobot interpolation_multiplier), 1 = aus")
+    ru.add_argument("--judge", action="store_true",
+                    help="Claude prueft nach jedem Schritt das Kamerabild (braucht Internet + ant auth login)")
     ru.add_argument("--rtc", action="store_true", help="Real-Time Chunking: weichere Uebergaenge zwischen Aktions-Bloecken")
     ru.add_argument("--dagger", action="store_true",
                     help="Korrektur-Modus: bei Fehlern mit dem Leader eingreifen -> datasets/sort_dagger")

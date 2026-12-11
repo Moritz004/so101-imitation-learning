@@ -5,3 +5,12 @@ time,model,condition,run,step,task,attempt,success
 20261204_115631,manuell,normal,1,4,Put the green block into the box,1,1
 20261204_115631,manuell,normal,1,5,Put the orange block into the box,1,1
 20261204_115631,manuell,normal,1,6,Put the yellow block into the box,1,1
+20261210_134924,smolvla_sort_test,normal,1,1,Put the green block on the green square,1,0
+20261210_134924,smolvla_sort_test,normal,1,2,Put the green block on the green square,2,0
+20261210_134924,smolvla_sort_test,normal,1,3,Put the green block on the green square,3,0
+20261210_134924,smolvla_sort_test,normal,1,4,Put the green block on the green square,1,0
+20261210_134924,smolvla_sort_test,normal,1,5,Put the green block on the green square,2,0
+20261210_134924,smolvla_sort_test,normal,1,6,Put the green block on the green square,3,0
+20261210_134924,smolvla_sort_test,normal,2,1,Put the green block on the green square,1,0
+20261210_134924,smolvla_sort_test,normal,2,2,Put the green block on the green square,2,0
+20261210_134924,smolvla_sort_test,normal,2,3,Put the green block on the green square,3,0
