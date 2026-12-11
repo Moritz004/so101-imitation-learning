@@ -1,0 +1,4 @@
+Monitor-Auswertung (773 Messungen, record_20261211_094423.csv)
+Hoechste Last: shoulder_pan 72%, shoulder_lift 38%, elbow_flex 37%, wrist_flex 67%, wrist_roll 87%, gripper 45%
+Niedrigste Spannung: 11.0 V
+Keine Ausfaelle, kein Absacken.
