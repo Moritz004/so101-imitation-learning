@@ -126,3 +126,22 @@ python claude_judge.py results/images/<lauf>/run01_step01.jpg "Put the green blo
 # --- Mehr Daten ohne Aufnehmen: Bild-Augmentation ist im Training jetzt Standard (ohne Farbton) ---
 ./train.sh --dataset datasets/sort --name smolvla_sort          # mit Augmentation
 ./train.sh --dataset datasets/sort --name smolvla_sort --no-aug # ohne
+
+DATENSATZ PRUEFEN / BEREINIGEN  (vor dem Training, v.a. bei Aufnahmen von mehreren Tagen)
+--------------------------------------------------------------------------
+python clean_dataset.py check datasets/sort              Bericht: Ausreisser pro Episode (Start, Ende,
+                                                         Dauer, Zittern, Spruenge, Kamera verschoben, Licht)
+python clean_dataset.py fix datasets/sort --drop 3 7     Episoden weglassen + Aktionen glaetten
+                                                         (Original bleibt als datasets/sort_vor_clean)
+./train.sh --dataset datasets/sort --name smolvla_sort
+                                                         Training (Augmentation ist Standard, siehe oben)
+./run_sort.sh --model outputs/smolvla_sort --chunk 20
+                                                         Modell schaut oefter neu hin -> genaueres Greifen
+
+LICHT-AUSGLEICH (Farben bleiben ueber mehrere Tage erkennbar)
+--------------------------------------------------------------------------
+Einmalig: ein Stueck weisses Papier fix ins Bild der Uebersichtskamera legen (nicht verdecken!)
+python vision.py calibrate     Zone "white" ueber das Papier ziehen, Farben wie gewohnt, Speichern
+python vision.py detect        zeigt "Licht-Ausgleich (B,G,R)": ~1.0 = Licht wie bei der Kalibrierung
+Werte nahe 0.6 oder 1.7 = Licht stark anders -> neu kalibrieren
+Farb-Nachfuehrung abschalten: in vision_config.json  "adapt_hue": 0

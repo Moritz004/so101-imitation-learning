@@ -445,6 +445,7 @@ def execute(step: Step, args: argparse.Namespace, env: Env | None) -> None:
         str(HERE / "rollout_smooth.py"),  # = lerobot-rollout + Glaettung gegen Zittern
         *(rec or ["--strategy.type=base"]),
         f"--interpolation_multiplier={args.interp}",
+        *([f"--policy.n_action_steps={args.chunk}"] if args.chunk else []),
         *(["--inference.type=rtc"] if args.rtc else []),
         f"--policy.path={args.model}",
         *env.robot_args(),
@@ -616,6 +617,9 @@ def main() -> None:
                     help="Zwischenschritte pro Modell-Aktion (LeRobot interpolation_multiplier), 1 = aus")
     ru.add_argument("--judge", action="store_true",
                     help="Claude prueft nach jedem Schritt das Kamerabild (braucht Internet + ant auth login)")
+    ru.add_argument("--chunk", type=int, default=None,
+                    help="Aktionen pro Modell-Vorhersage ausfuehren, bevor neu geschaut wird (SmolVLA: Std. 50 = "
+                         "1.7 s blind). Kleiner, z. B. 15-25 = reagiert auf verrutschte Kloetze, greift genauer")
     ru.add_argument("--rtc", action="store_true", help="Real-Time Chunking: weichere Uebergaenge zwischen Aktions-Bloecken")
     ru.add_argument("--dagger", action="store_true",
                     help="Korrektur-Modus: bei Fehlern mit dem Leader eingreifen -> datasets/sort_dagger")

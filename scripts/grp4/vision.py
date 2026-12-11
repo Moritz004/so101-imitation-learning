@@ -15,6 +15,17 @@ Unterbefehle:
     python vision.py detect [--save]  Einmal aufnehmen und die Szene ausgeben
 
 Die Kamera darf dabei nicht von lerobot-record/-rollout belegt sein.
+
+Dynamische Anpassung an Licht und Farbe (damit die Kalibrierung ueber mehrere Tage haelt):
+  1. Licht-Ausgleich: Beim Speichern merkt sich die GUI die Farbe einer Referenz-Zone ("white": ein Stueck
+     weisses Papier im Bild; ohne sie die Zone "workspace"). Vor jeder Erkennung wird das Bild pro
+     Farbkanal so verstaerkt, dass diese Zone wieder gleich aussieht wie bei der Kalibrierung
+     (gleicht Helligkeit UND Farbstich aus, z. B. Tageslicht vs. Neonlicht).
+  2. Hue-Nachfuehrung: Wird ein Klotz sicher erkannt, wird sein Farbbereich langsam zur tatsaechlich
+     gemessenen Farbe verschoben (hoechstens "adapt_hue" Stufen, Std. 3; 0 = aus). Gilt nur fuer
+     den laufenden Prozess, die gespeicherte Kalibrierung bleibt unveraendert.
+  3. Ueberlappen sich zwei Farbbereiche (z. B. orange/gelb), wird in der Mitte getrennt, damit ein
+     Pixel nie zu zwei Farben zaehlt.
 """
 
 from __future__ import annotations
@@ -80,7 +91,7 @@ def load_config(path: Path = DEFAULT_CONFIG) -> dict:
 
 
 def save_config(cfg: dict, path: Path = DEFAULT_CONFIG) -> None:
-    path.write_text(json.dumps(cfg, indent=2))
+    path.write_text(json.dumps({k: v for k, v in cfg.items() if not k.startswith("_")}, indent=2))
     print(f"Gespeichert: {path}")
 
 
@@ -106,6 +117,76 @@ def grab_frame(cfg: dict, warmup: int = 15) -> np.ndarray:
     if frame is None:
         sys.exit("Kein Bild von der Kamera erhalten.")
     return frame
+
+
+# --------------------------------------------------------------------------- Licht + Farbe nachfuehren
+
+LIGHT_GAIN = (0.6, 1.7)  # staerker wird nicht korrigiert (sonst eher Kamera/Licht pruefen)
+ADAPT_RATE = 0.3  # wie schnell die Hue-Nachfuehrung folgt (pro Erkennung)
+_hue_shift: dict[str, float] = {}  # Farbe -> aktuelle Verschiebung (nur dieser Prozess)
+
+
+def light_zone(cfg: dict) -> list[int] | None:
+    zones = cfg.get("zones", {})
+    return zones.get("white") or zones.get("workspace")
+
+
+def light_reference(frame: np.ndarray, cfg: dict) -> list[float] | None:
+    """Mittlere Farbe (Median, BGR) der Referenz-Zone."""
+    zone = light_zone(cfg)
+    if not zone:
+        return None
+    x0, x1 = sorted((zone[0], zone[2]))
+    y0, y1 = sorted((zone[1], zone[3]))
+    patch = frame[y0:y1, x0:x1].reshape(-1, 3)
+    return [float(v) for v in np.median(patch, axis=0)] if len(patch) else None
+
+
+def normalize_light(frame: np.ndarray, cfg: dict) -> np.ndarray:
+    ref = cfg.get("white_ref")
+    cur = light_reference(frame, cfg) if ref else None
+    if not ref or not cur:
+        return frame
+    gain = np.clip(np.array(ref) / np.maximum(np.array(cur), 1.0), *LIGHT_GAIN)
+    cfg["_light_gain"] = [round(float(g), 2) for g in gain]
+    return np.clip(frame.astype(np.float32) * gain, 0, 255).astype(np.uint8)
+
+
+def effective_ranges(cfg: dict) -> dict[str, list[int]]:
+    """Kalibrierte Bereiche + Hue-Nachfuehrung, ueberlappende Hue-Bereiche in der Mitte getrennt."""
+    out = {}
+    for c, rng in cfg["colors"].items():
+        r = list(rng)
+        d = int(round(_hue_shift.get(c, 0.0)))
+        if d and r[0] <= r[1]:
+            r[0], r[1] = max(r[0] + d, 0), min(r[1] + d, 179)
+        out[c] = r
+    names = [c for c in out if out[c][0] <= out[c][1]]
+    for a in names:
+        for b in names:
+            ra, rb = out[a], out[b]
+            if a < b and ra[0] <= rb[1] and rb[0] <= ra[1]:  # Hue ueberlappt
+                lo, hi = (ra, rb) if ra[0] + ra[1] <= rb[0] + rb[1] else (rb, ra)
+                if hi[0] <= lo[1]:
+                    mid = (hi[0] + lo[1]) // 2
+                    lo[1], hi[0] = mid, mid + 1
+    return out
+
+
+def adapt_hue(hsv: np.ndarray, color: str, blob: "Blob", rng: list[int], cfg: dict) -> None:
+    limit = cfg.get("adapt_hue", 3)
+    calib = cfg["colors"][color]
+    if not limit or calib[0] > calib[1]:  # aus, oder Bereich ueber 0 hinweg (rot)
+        return
+    x, y, w, h = blob.bbox
+    roi = hsv[y : y + h, x : x + w]
+    mask = color_mask(roi, rng, 1) > 0
+    if mask.sum() < 30:
+        return
+    measured = float(np.median(roi[..., 0][mask]))
+    target = measured - (calib[0] + calib[1]) / 2
+    shift = _hue_shift.get(color, 0.0)
+    _hue_shift[color] = float(np.clip(shift + ADAPT_RATE * (target - shift), -limit, limit))
 
 
 # --------------------------------------------------------------------------- detection
@@ -181,7 +262,9 @@ class Scene:
 
 
 def observe(frame: np.ndarray, cfg: dict) -> Scene:
+    frame = normalize_light(frame, cfg)
     hsv = cv2.cvtColor(cv2.GaussianBlur(frame, (5, 5), 0), cv2.COLOR_BGR2HSV)
+    ranges = effective_ranges(cfg)
     scene = Scene(cfg)
     zones = cfg["zones"]
     ws = zones.get("workspace")
@@ -193,7 +276,7 @@ def observe(frame: np.ndarray, cfg: dict) -> Scene:
         box_blobs = []
     # Blauer Kasten: groesster blauer Fleck, sonst die gezeichnete Zone "box"
     else:
-        box_blobs = find_blobs(hsv, cfg["box_color"], cfg["colors"][cfg["box_color"]], cfg["min_area"] * 4, ws)
+        box_blobs = find_blobs(hsv, cfg["box_color"], ranges[cfg["box_color"]], cfg["min_area"] * 4, ws)
     if scene.box is not None:
         pass
     elif box_blobs:
@@ -207,10 +290,12 @@ def observe(frame: np.ndarray, cfg: dict) -> Scene:
     for color in BLOCKS:
         if color not in cfg["colors"]:
             continue
-        blobs = find_blobs(hsv, color, cfg["colors"][color], cfg["min_area"], ws, cfg.get("open_px", 5))
+        blobs = find_blobs(hsv, color, ranges[color], cfg["min_area"], ws, cfg.get("open_px", 5))
         scene.blobs[color] = blobs
         ref = scene.ref(color)
         present = max(cfg["min_area"], cfg["present_ratio"] * ref)
+        if blobs and blobs[0].area >= present and not cfg.get("_calibrating"):
+            adapt_hue(hsv, color, blobs[0], ranges[color], cfg)
 
         def biggest(pred, blobs=blobs):  # groesster Fleck, der pred erfuellt
             return next((b for b in blobs if pred(b)), None)
@@ -229,7 +314,7 @@ def observe(frame: np.ndarray, cfg: dict) -> Scene:
         in_tower = None
         if zones.get("tower"):
             t_min = max(cfg.get("tower_min_area", 50), cfg.get("tower_ratio", 0.15) * ref)
-            t_blobs = find_blobs(hsv, color, cfg["colors"][color], int(t_min), zones["tower"], cfg.get("open_px", 5))
+            t_blobs = find_blobs(hsv, color, ranges[color], int(t_min), zones["tower"], cfg.get("open_px", 5))
             in_tower = t_blobs[0] if t_blobs else None
             if in_tower is not None:
                 tower_blob[color] = in_tower
@@ -320,6 +405,7 @@ def calibrate(cfg: dict, path: Path) -> None:
     from PIL import Image, ImageTk
 
     cap = open_camera(cfg)
+    cfg["_calibrating"] = True  # keine Hue-Nachfuehrung, solange die Regler gelten
     root = tk.Tk()
     root.title("HSV-Kalibrierung grp4 (Turm)")
 
@@ -409,7 +495,8 @@ def calibrate(cfg: dict, path: Path) -> None:
 
     ttk.Label(right, text="\nZone zeichnen (linke Maustaste ziehen):").pack(anchor="w")
     zone_var = tk.StringVar(value="workspace")
-    zone_names = ["workspace", "tower"] + [f"square_{c}" for c in BLOCKS] + ["box (nur falls blau nicht erkannt)"]
+    zone_names = (["workspace", "tower"] + [f"square_{c}" for c in BLOCKS] + ["box (nur falls blau nicht erkannt)"]
+                  + ["white (weisses Papier fuer Licht-Ausgleich)"])
     ttk.Combobox(right, textvariable=zone_var, values=zone_names, state="readonly").pack(fill="x")
 
     def del_zone() -> None:
@@ -435,7 +522,7 @@ def calibrate(cfg: dict, path: Path) -> None:
     def on_sample(e: tk.Event) -> None:
         if state["frame"] is None:
             return
-        hsv = cv2.cvtColor(state["frame"], cv2.COLOR_BGR2HSV)
+        hsv = cv2.cvtColor(normalize_light(state["frame"], cfg), cv2.COLOR_BGR2HSV)
         patch = hsv[max(e.y - 3, 0) : e.y + 4, max(e.x - 3, 0) : e.x + 4].reshape(-1, 3)
         h, s, v = (int(x) for x in np.median(patch, axis=0))
         if color_var.get() == "black":
@@ -564,6 +651,8 @@ def calibrate(cfg: dict, path: Path) -> None:
         if ok:
             state["frame"] = frame
             cfg["min_area"] = min_area_var.get()
+            # Beim Kalibrieren ist das aktuelle Licht die Referenz -> Ausgleich = 1, gespeichert wird es mit
+            cfg["white_ref"] = light_reference(frame, cfg)
             scene = observe(frame, cfg)
             state["scene"] = scene
             vis = cv2.cvtColor(draw(frame, scene), cv2.COLOR_BGR2RGB)
@@ -572,7 +661,7 @@ def calibrate(cfg: dict, path: Path) -> None:
             img_label.image = tk_img  # type: ignore[attr-defined]
 
             hsv = cv2.cvtColor(cv2.GaussianBlur(frame, (5, 5), 0), cv2.COLOR_BGR2HSV)
-            mask = color_mask(hsv, cfg["colors"][color_var.get()], cfg.get("open_px", 5))
+            mask = color_mask(hsv, effective_ranges(cfg)[color_var.get()], cfg.get("open_px", 5))
             masked = cv2.cvtColor(cv2.bitwise_and(frame, frame, mask=mask), cv2.COLOR_BGR2RGB)
             tk_mask = ImageTk.PhotoImage(Image.fromarray(cv2.resize(masked, (frame.shape[1] // 2, frame.shape[0] // 2))))
             mask_label.configure(image=tk_mask)
@@ -611,6 +700,7 @@ def main() -> None:
     frame = grab_frame(cfg)
     scene = observe(frame, cfg)
     print(json.dumps(scene.summary(), indent=2))
+    print(f"Licht-Ausgleich (B,G,R): {cfg.get('_light_gain', 'aus - zuerst in der GUI speichern')}")
     if args.save:
         args.save.parent.mkdir(parents=True, exist_ok=True)
         cv2.imwrite(str(args.save), draw(frame, scene))
