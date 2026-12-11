@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-MODEL = "claude-opus-5-5"
+MODEL = "claude-sonnet-5-5"
 LOG = HERE / "results" / "judge.csv"
 
 SYSTEM = """You are the success judge for a small robot arm (SO-101) in a school lab.
