@@ -470,6 +470,18 @@ def execute(step: Step, args: argparse.Namespace, env: Env | None) -> dict | Non
     return grip_check.read_report(report)
 
 
+def log_outcome(root: Path, episode: int, task: str | None, ok: bool, grip: dict | None) -> None:
+    """Ergebnis jedes aufgezeichneten Modell-Versuchs -> <datensatz>/outcome.csv
+    (build_training_set.py --eval uebernimmt nur die Erfolge als neue Trainingsdaten)."""
+    path = root / "outcome.csv"
+    new = not path.exists()
+    with path.open("a", newline="") as f:
+        w = csv.writer(f)
+        if new:
+            w.writerow(["episode", "task", "success", "grasped"])
+        w.writerow([episode, task, int(ok), "" if grip is None else int(grip["grasped"])])
+
+
 def log_grip(task: str, grip: dict, ok: bool) -> None:
     """Greif-Kontrolle pro Schritt -> results/<aufgabe>_grip.csv (Fehlgriff oder Ablagefehler?)."""
     path = HERE / "results" / f"{RESULT_PREFIX}_grip.csv"
@@ -516,6 +528,8 @@ def run_once(run_id: int, args: argparse.Namespace, cfg: dict, env: Env | None, 
 
         key = step.task or ""
         attempts[key] = attempts.get(key, 0) + 1
+        rec_root = Path(args.record) if getattr(args, "record", None) and not args.dagger and not args.manual else None
+        eps_before = dataset_episodes(rec_root) if rec_root else 0
         grip = execute(step, args, env)
         result["steps"] += 1
         from_box = scene.location.get(step.color) == "box"  # dann nachher auch in die Box schauen
@@ -533,6 +547,8 @@ def run_once(run_id: int, args: argparse.Namespace, cfg: dict, env: Env | None, 
             state.aside.discard(step.color)
             state.stowed.add(step.color)
         step_rows.append([run_id, result["steps"], step.task, attempts[key], int(ok)])
+        if rec_root and dataset_episodes(rec_root) > eps_before:
+            log_outcome(rec_root, dataset_episodes(rec_root) - 1, step.task, ok, grip)
         if grip is not None:
             log_grip(step.task, grip, ok)
             if not grip["grasped"]:

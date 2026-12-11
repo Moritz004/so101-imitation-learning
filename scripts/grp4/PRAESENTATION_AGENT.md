@@ -146,6 +146,17 @@ Gedächtnis (welche Klötze sortiert/verstaut) ─┤
   Grundsatz für die Folie: **Positionen nicht „angleichen“** – das Modell lernt Bild → Bewegung; andere
   Klotz-Positionen sind erwünschte Vielfalt. Nur echte Fehler weglassen, Kamera-/Lichtunterschiede
   über Augmentation abfangen.
+- **Trainingsdaten verstärken** (`build_training_set.py`, baut aus allen Quellen einen Trainings-Datensatz,
+  Herkunft jeder Episode in `<datensatz>/quellen.json` → daraus die Zusammensetzung für eine Folie zählen):
+  1. **Erfolgreiche Modell-Versuche** aus Testläufen mit `--record` (nur Erfolg + gegriffen laut `outcome.csv`).
+  2. **DAgger-Korrekturen** (siehe unten).
+  3. **Farbtausch** für die Box-Aufgaben: Quell- und Ziel-Klotz tauschen im Bild ihre Farbe (HSV-Maske,
+     Kreide-Linien bleiben), Task-Text wird angepasst → aus 1 Box-Episode werden 3. Nur Box-Aufgaben,
+     weil dort das Ziel für jede Farbe gleich ist. Vorschau: `results/build_preview/`.
+  4. **grp3-Daten** mit eigenem Task-Text; Gelenkwinkel werden von der grp3- auf unsere Kalibrierung
+     umgerechnet (sonst stimmen die Winkel nicht überein).
+  5. **Tempo-Variation**: jede Episode zusätzlich mit 0.8× / 1.2× Geschwindigkeit.
+  Spiegeln wurde verworfen: Die Farbflächen liegen nicht symmetrisch, das Modell lernte falsche Ziele.
 - **DAgger / Korrektur-Daten:** `./run_sort.sh --model ... --dagger`: Das Modell fährt, bei Fehlern
   Leertaste = Pause, Tab = Korrektur mit dem Leader aufnehmen → `datasets/sort_dagger`. So entstehen
   gezielt Demos genau für die Situationen, in denen das Modell versagt.
@@ -216,6 +227,14 @@ Grundlage für die Fehleranalyse in der Evaluation. Am Roboter im autonomen Lauf
 - Aufbau mit Klebeband-Markierungen für Kamera, Blatt und Box fixieren; Belichtung/Weissabgleich der
   Kameras fest einstellen (dann aber für Aufnahme UND Test gleich).
 - Checkpoints vergleichen (10k / 20k Schritte) statt nur den letzten zu testen.
+- **Simulation mit NVIDIA Isaac** als zusätzliche Trainingsdaten: Mit LeIsaac (Isaac Lab + LeRobot) lässt
+  sich ein simulierter SO-101 mit dem echten Leader-Arm steuern, Aufnahmen landen direkt im LeRobot-Format.
+  So könnte eine Person echte und eine zweite virtuelle Demos parallel aufnehmen. Nicht umgesetzt, weil:
+  Sim-Bilder sehen anders aus als die echten Kamerabilder (Licht, Kreide, Holz) → hilft nur bei sehr genau
+  nachgebauter Szene, sonst kann das Modell schlechter werden; Aufbau (Szene, Kameras, Gelenkbereiche)
+  dauert Tage; braucht eine RTX-GPU (konkurriert auf dem Schul-PC mit Aufnahme/Training) und einen
+  zweiten Leader-Arm. Bei unserer Datenmenge bringen echte Demos / DAgger pro Stunde mehr;
+  Bild-Augmentation deckt einen Teil des Effekts (Licht, Kameraversatz) bereits ab.
 
 ## Bildmaterial
 | Datei | Inhalt |
@@ -239,6 +258,7 @@ Grundlage für die Fehleranalyse in der Evaluation. Am Roboter im autonomen Lauf
 | `rollout_smooth.py` | autonomer Lauf mit Glättung (`--smooth`), von `run_sort.sh` genutzt |
 | `claude_judge.py` | Claude als Schiedsrichter (`--judge`) |
 | `grip_check.py` | Greif-Kontrolle über den Greiferwinkel |
+| `build_training_set.py` | Trainings-Datensatz aus allen Quellen (Modell-Erfolge, DAgger, Farbtausch, grp3, Tempo) |
 | `clean_dataset.py` | Datensatz prüfen (Ausreisser) und bereinigen (weglassen, glätten) |
 | `trim_episodes.py` | Episodenanfang abschneiden |
 | `set_rest_pose.py`, `rest_pose.json` | feste Ruheposition |

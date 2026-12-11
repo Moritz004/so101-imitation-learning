@@ -151,3 +151,13 @@ GREIF-KONTROLLE (automatisch bei jedem autonomen Lauf)
 Anzeige im Terminal: "[Greifer] Klotz gegriffen" bzw. "LEER zugegriffen - Fehlgriff"
 Protokoll: results/sort_grip.csv  (grasped, misses, success -> Fehlgriff oder Ablagefehler?)
 Schwellen anpassen (falls Greifer anders kalibriert): GRIP_HOLD_MIN=12 GRIP_GAP=4 ./run_sort.sh ...
+
+TRAININGSDATEN VERSTAERKEN (alle Quellen -> ein Trainings-Datensatz, Original bleibt)
+--------------------------------------------------------------------------
+python build_training_set.py --out datasets/sort_mix --all --preview   Plan + Vorschau Farbtausch
+                                                                       -> results/build_preview/*.jpg pruefen!
+python build_training_set.py --out datasets/sort_mix --all             bauen (dauert, ~1 min / 1000 Bilder)
+./train.sh --dataset datasets/sort_mix --name smolvla_sort_mix
+Quellen: Basis datasets/sort, Modell-Erfolge (run_sort.sh --record -> datasets/eval/*/outcome.csv),
+         DAgger (datasets/sort_dagger), Farbtausch Box-Aufgaben, Tempo 0.8/1.2,
+         grp3-Daten nur mit:  --grp3-calib <grp3_follower.json>
