@@ -11,9 +11,12 @@ und wie sie gelöst wurden, Modellwahl, Ergebnisse.
 - Sprache: Deutsch, kurz und verständlich (Publikum: Mitstudierende + Dozent).
 - Bilder aus `results/` verwenden (siehe „Bildmaterial“), keine Bilder von Personen.
 - Vor dem Erstellen den Stand prüfen: `cat datasets/sort_tasks.csv`, `cat results/sort_runs.csv`,
-  `ls outputs/`, und die Aufgabenstellung `Aufgabe-ImitationLearning.md` lesen.
+  `cat results/judge.csv`, `ls outputs/`, und die Aufgabenstellung `Aufgabe-ImitationLearning.md` lesen.
+- Viele Verbesserungen (Abschnitt „Robustheit & Stabilisierung“) sind implementiert, aber evtl. noch nicht
+  am Roboter ausgewertet. Nur als Ergebnis darstellen, wenn es Daten dazu gibt (z. B. Läufe mit `--chunk`
+  oder `--judge` in `results/`); sonst als „implementiert, Auswertung offen“ kennzeichnen.
 
-## Vorgeschlagene Gliederung (ca. 12–15 Folien)
+## Vorgeschlagene Gliederung (ca. 14–17 Folien)
 1. Titel, Gruppe 4
 2. Aufgabenstellung (aus `Aufgabe-ImitationLearning.md`, 4 Teilaufgaben)
 3. Unsere Aufgabe: **Farbsortierung + Verstauen** (siehe unten), Foto des Aufbaus (`results/plan.jpg`)
@@ -21,13 +24,17 @@ und wie sie gelöst wurden, Modellwahl, Ergebnisse.
 5. Hardware & Aufbau: SO-101 Leader/Follower, 2 Kameras (Übersicht + Greifer), Blatt mit Farbflächen, blaue Box
 6. Kalibrierung & Teleoperation: Probleme und eigene Werkzeuge (Tabelle „Probleme und Lösungen“)
 7. Systemarchitektur: Planer + Bilderkennung + Modell (Diagramm, siehe unten)
-8. Bilderkennung (HSV): Zonen, Kreide-Problem, Gedächtnis statt Kamera auf den Farbflächen
-9. Datenaufnahme: Ablauf einer Episode, Monitor, sanftes Zurückfahren, Anzahl Demos pro Teilaufgabe
+8. Bilderkennung (HSV): Zonen, Kreide-Problem, Gedächtnis statt Kamera auf den Farbflächen,
+   Licht-Ausgleich + Farb-Nachführung
+9. Datenaufnahme: Ablauf einer Episode, Monitor, feste Ruheposition, Anzahl Demos pro Teilaufgabe,
+   Datensatz-Prüfung (Ausreisser über mehrere Aufnahmetage)
 10. Modellwahl: SmolVLA vs. ACT vs. Diffusion (Tabelle unten)
-11. Training: Schritte, Dauer, Loss-Verlauf (aus `outputs/<name>.log`)
-12. Evaluation: Erfolgsquote aus `results/sort_runs.csv` / `results/sort_steps.csv` (pro Teilaufgabe)
-13. Probleme & Lessons Learned
-14. Fazit & Ausblick
+11. Training: Schritte, Dauer, Loss-Verlauf (aus `outputs/<name>.log`), Bild-Augmentation
+12. Robustheit & Stabilisierung im autonomen Lauf: Glättung, kürzere Aktions-Blöcke, DAgger
+13. Claude als Schiedsrichter: Erfolgskontrolle per Bild, Vergleich mit HSV (`results/judge.csv`)
+14. Evaluation: Erfolgsquote aus `results/sort_runs.csv` / `results/sort_steps.csv` (pro Teilaufgabe)
+15. Probleme & Lessons Learned
+16. Fazit & Ausblick
 
 ## Die Aufgabe (aktueller Stand)
 Drei Klötze (**grün, orange, gelb**) liegen verstreut auf dem Tisch.
@@ -52,7 +59,7 @@ Der Turm-Code ist noch vorhanden (`tower.py`, `record_tower.sh`, `run_tower.sh`,
 
 ## Systemarchitektur (für Folie 7)
 ```
-Übersichtskamera ──► vision.py (HSV) ──► „welche Klötze liegen noch auf dem Tisch?“
+Übersichtskamera ──► Licht-Ausgleich ──► vision.py (HSV) ──► „welche Klötze liegen noch auf dem Tisch?“
                                               │
 Gedächtnis (welche Klötze sortiert/verstaut) ─┤
                                               ▼
@@ -62,10 +69,12 @@ Gedächtnis (welche Klötze sortiert/verstaut) ─┤
                      SmolVLA-Modell (Kameras + Gelenkwinkel + Text) ──► Follower-Arm
                                               │
                 Erfolgskontrolle: Übersicht (nicht mehr auf dem Tisch),
-                Greifer-Kamera über der Box (Klotz in der Box?)
+                Greifer-Kamera über der Box (Klotz in der Box?),
+                optional Claude als Schiedsrichter (--judge, entscheidet bei Uneinigkeit)
 ```
 - **Planer** (`sort.py`, nutzt die Maschinerie aus `tower.py`): entscheidet, welche Teilaufgabe als
   Nächstes dran ist, prüft danach per Kamera den Erfolg, wiederholt bis zu 2× und bittet sonst um Hilfe.
+- **Modell-Ausführung** (`rollout_smooth.py` = `lerobot-rollout` + Glättung): siehe „Robustheit & Stabilisierung“.
 - **Modell** führt jeweils nur EINE kurze Teilaufgabe aus. Vorteil: kurze Episoden, einfacher zu lernen,
   Fehler lassen sich einer Teilaufgabe zuordnen.
 
@@ -82,6 +91,16 @@ Gedächtnis (welche Klötze sortiert/verstaut) ─┤
   nach dem Verstauen.
 - Turm-Erkennung: oberer Klotz verdeckt den unteren (Kamera schaut schräg) → schon 15 % der
   Referenzfläche zählen als „vorhanden“ (behob eine Endlosschleife im Probelauf).
+- **Licht-Ausgleich** (gegen anderes Licht an anderen Tagen): Ein Stück weisses Papier liegt fest im Bild
+  (Zone `white`, ohne sie dient `workspace` als Referenz). Beim Kalibrieren wird seine Farbe gespeichert;
+  vor jeder Erkennung wird das Bild pro Farbkanal so verstärkt, dass das Papier wieder gleich aussieht.
+  Das gleicht Helligkeit und Farbstich aus (Faktor begrenzt auf 0.6–1.7). `python vision.py detect` zeigt
+  den aktuellen Faktor. Test mit künstlichen Bildern: bei dunklerem, gelblichem Licht wurde Grün ohne
+  Ausgleich nicht mehr erkannt, mit Ausgleich alle drei Klötze.
+- **Farb-Nachführung:** Wird ein Klotz sicher erkannt, wandert sein Farbbereich langsam zur gemessenen
+  Farbe (max. 3 Hue-Stufen, nur im laufenden Programm, `"adapt_hue": 0` = aus).
+- **Orange/Gelb überlappten** in der Kalibrierung (H 1–17 und 16–32): ein Pixel zählte als beide Farben.
+  Überlappende Bereiche werden jetzt in der Mitte getrennt.
 - Konfiguration: `vision_config.json` (Übersicht), `vision_wrist.json` (Greifer), `look_pose.json`.
 
 ## Probleme und Lösungen (für Folien 6 und 13)
@@ -99,6 +118,13 @@ Gedächtnis (welche Klötze sortiert/verstaut) ─┤
 | Arm stürzt beim Aufnehmen ab | LeRobot schaltet am Episodenende die Motoren kraftlos | `record_monitored.py`: Ruheposition beim Start merken, am Ende sanft zurückfahren (nach Bestätigung), Motor-Monitoring mit Bericht |
 | Kamerabild der Greiferkamera gedreht | Drehung aus grp3-Konfiguration | Drehung entfernt, alte Demos aussortiert |
 | Kreide = Klotz | gefüllte Farbflächen | Flächen ausblenden + Gedächtnis |
+| Rerun-Kamerafenster stürzt ab und blockiert die Aufnahme | Rerun unter Wayland/NVIDIA | eigenes Live-Fenster `live_view.py` |
+| Follower startete nicht in Ruhe → Demos beginnen mit Hin-und-her | keine feste Ausgangsstellung | feste Ruheposition (`set_rest_pose.py`, `rest_pose.json`), Anfang schlechter Episoden abschneiden (`trim_episodes.py`, auch `auto`) |
+| Arm zittert im autonomen Lauf | Modell-Befehle springen zwischen Vorhersagen | Glättung (EMA, `--smooth`), Zwischenschritte (`--interp`), optional Real-Time Chunking (`--rtc`) |
+| Greifen ungenau, verrutschter Klotz wird nicht korrigiert | SmolVLA führt 50 Aktionen (≈1.7 s) „blind“ aus | `--chunk 15–25`: Modell schaut öfter neu hin |
+| HSV beurteilt Erfolg falsch (Kreide, Verdeckung) | Farbmaske kennt keinen Zusammenhang | Claude als Schiedsrichter (`--judge`) |
+| Aufnahmen an mehreren Tagen: Kamera/Licht/Flächen leicht anders | Aufbau nicht exakt reproduzierbar | Datensatz-Prüfung `clean_dataset.py check`, Bild-Augmentation im Training, Licht-Ausgleich in der Erkennung |
+| Orange und Gelb werden verwechselt | Farbbereiche überlappten | Bereiche in der Mitte trennen |
 
 ## Datenaufnahme (für Folie 9)
 - `./record_sort.sh`: Planer schlägt die Teilaufgabe vor → Enter → Vorführen mit dem Leader →
@@ -109,6 +135,20 @@ Gedächtnis (welche Klötze sortiert/verstaut) ─┤
 - Anzahl Demos pro Teilaufgabe: aus `datasets/sort_tasks.csv` zählen (Spalten before/after);
   Gesamtzahl in `datasets/sort/meta/info.json` (`total_episodes`, `total_frames`, fps 30).
 - Ziel laut Planung: ~25 pro Teilaufgabe (~150 gesamt); Aufgabenstellung nennt ~50 für EINE Aufgabe.
+- **Feste Ruheposition:** Jede Episode startet und endet in derselben gespeicherten Stellung
+  (`rest_pose.json`). Episoden, die nicht in Ruhe begannen: `python trim_episodes.py datasets/sort auto`.
+- **Datensatz prüfen und bereinigen** (`clean_dataset.py`), wichtig weil an mehreren Tagen aufgenommen wurde.
+  `check` vergleicht jede Episode mit den anderen derselben Teilaufgabe und markiert Ausreisser:
+  Start nicht in Ruhe, Endstellung weicht ab (Fläche/Box stand woanders), ungewöhnlich lang, unruhige Hand,
+  Messsprünge, **Übersichtskamera verschoben** (Bildvergleich per Phasenkorrelation), anderes Licht.
+  `fix` lässt gewählte Episoden weg und glättet die Leader-Befehle (Median gegen Sprünge, Gauss ohne
+  Verzögerung gegen Zittern; Greifer nur leicht). Bilder und gemessene Gelenkwinkel bleiben unverändert.
+  Grundsatz für die Folie: **Positionen nicht „angleichen“** – das Modell lernt Bild → Bewegung; andere
+  Klotz-Positionen sind erwünschte Vielfalt. Nur echte Fehler weglassen, Kamera-/Lichtunterschiede
+  über Augmentation abfangen.
+- **DAgger / Korrektur-Daten:** `./run_sort.sh --model ... --dagger`: Das Modell fährt, bei Fehlern
+  Leertaste = Pause, Tab = Korrektur mit dem Leader aufnehmen → `datasets/sort_dagger`. So entstehen
+  gezielt Demos genau für die Situationen, in denen das Modell versagt.
 
 ## Modellwahl (für Folie 10)
 | | **SmolVLA** (gewählt) | ACT | Diffusion Policy |
@@ -129,10 +169,53 @@ einzelnen Teilaufgabe trainieren. Details/Stand siehe `outputs/` und die Notizen
 - Training: `./train.sh --dataset datasets/sort --name <name> [--policy act] [--steps N]`
   → Modell in `outputs/<name>/checkpoints/last/pretrained_model`, Log in `outputs/<name>.log`
   (Loss-Werte daraus für ein Diagramm extrahieren: Zeilen mit `loss:`).
+- **Bild-Augmentation** ist Standard (`--no-aug` schaltet ab): Helligkeit, Kontrast, Sättigung (0.7–1.3),
+  Schärfe, Drehung ±5°, Verschiebung 5 %. **Ohne Farbton-Verschiebung**, damit Orange und Gelb
+  unterscheidbar bleiben. Wirkt wie mehr Daten und macht das Modell robuster gegen leicht verschobene
+  Kamera und anderes Licht.
 - Evaluation: `./run_sort.sh --model outputs/<name>` (10 Läufe) →
   `results/sort_runs.csv` (pro Lauf: komplett ja/nein, Schritte, Fehlschläge, Eingriffe, Dauer),
   `results/sort_steps.csv` (pro Schritt: Teilaufgabe, Versuch, Erfolg) → Erfolgsquote pro Teilaufgabe.
 - Zeilen mit `model = manuell` sind Probeläufe ohne Modell (Planer-Test), **nicht** als Modellergebnis werten.
+- `--record` speichert jeden Modell-Versuch als Video-Datensatz (`datasets/eval/...`), gut für Folien-Videos.
+
+## Robustheit & Stabilisierung im autonomen Lauf (für Folie 12)
+| Option (`run_sort.sh`) | Wirkung |
+|---|---|
+| `--smooth 0.35` | Tiefpass (exponentieller gleitender Mittelwert) auf jeden Gelenk-Befehl gegen Zittern; Greifer schwächer geglättet, damit er schnell zugreift. 1 = aus |
+| `--interp 2` | Zwischenschritte zwischen zwei Modell-Aktionen → weichere Bewegung |
+| `--rtc` | Real-Time Chunking: weichere Übergänge zwischen Aktions-Blöcken (experimentell) |
+| `--chunk 20` | Statt 50 nur N Aktionen ausführen, dann neu ins Bild schauen → reagiert auf verrutschte Klötze, greift genauer (etwas mehr Rechenlast) |
+| `--retries 2` | Planer wiederholt fehlgeschlagene Teilaufgaben |
+| (immer an) Greif-Kontrolle | `grip_check.py` erkennt über den Greiferwinkel, ob ein Klotz gegriffen oder leer zugegriffen wurde → `results/sort_grip.csv` |
+
+**Greif-Kontrolle ohne Kamera** (`grip_check.py`, Folie „Robustheit“): Hält der Greifer einen Klotz, bleibt er
+bei ~14–21 stehen, obwohl er weiter schliessen soll (Klotz blockiert); greift er leer, geht er bis ~0.
+Die Schwellen stammen aus den eigenen Motor-Logs (`results/monitor/`). Rückspiel-Test auf diesen Logs:
+41 von 52 Abschnitten mit gehaltenem Klotz erkannt; die übrigen liegen fast alle direkt am Anfang eines
+Log-Abschnitts (Griff schon vor Beginn) bzw. in alten Daten vom 04.12. Nutzen: Fehler pro Schritt lassen sich
+trennen in **Fehlgriff** (nichts gegriffen) und **Ablagefehler** (gegriffen, aber falsch abgelegt) → gute
+Grundlage für die Fehleranalyse in der Evaluation. Am Roboter im autonomen Lauf noch nicht ausgewertet.
+| `--dagger` | Korrektur-Daten sammeln (siehe Datenaufnahme) |
+
+## Claude als Schiedsrichter (für Folie 13)
+- `./run_sort.sh --model ... --judge`: Nach jedem Schritt bekommt Claude (`claude_judge.py`, Modell
+  `claude-opus-5-5`) das Übersichtsbild (auf `workspace` zugeschnitten) und ggf. das Bild aus der Box
+  und antwortet strukturiert: Erfolg ja/nein, Sicherheit, Begründung in einem Satz.
+- Claude entscheidet; HSV ist Rückfallebene (ohne Internet/Zugang). Bei Uneinigkeit wird es angezeigt.
+- Jede Prüfung steht in `results/judge.csv` (Aufgabe, HSV-Urteil, Claude-Urteil, Begründung, Bild)
+  → für eine Folie auszählen: **Wie oft waren sich HSV und Claude einig, wo lag HSV daneben?**
+- Zugang: `ant auth login` oder `ANTHROPIC_API_KEY`; der Key gehört nie ins Git (`.anthropic_key` ist ignoriert).
+- Grenzen: 1–3 s pro Prüfung (für Erfolgskontrolle ok, nicht für die Steuerung), Orange/Gelb bei
+  schlechtem Licht auch für Claude schwierig.
+
+## Ausblick / weitere Verbesserungen (für Folie 16, nur Ideen, nicht umgesetzt)
+- Mehr Demos pro Teilaufgabe (aktuell wenige pro Teilaufgabe) und gezielte DAgger-Korrekturen.
+- ACT auf einer einzelnen Teilaufgabe als Vergleich zu SmolVLA (Aufgabenstellung nennt ACT).
+- Greif-Kontrolle nutzen, um einen Fehlgriff sofort im Lauf abzubrechen und neu zu versuchen (bisher nur protokolliert).
+- Aufbau mit Klebeband-Markierungen für Kamera, Blatt und Box fixieren; Belichtung/Weissabgleich der
+  Kameras fest einstellen (dann aber für Aufnahme UND Test gleich).
+- Checkpoints vergleichen (10k / 20k Schritte) statt nur den letzten zu testen.
 
 ## Bildmaterial
 | Datei | Inhalt |
@@ -152,5 +235,12 @@ einzelnen Teilaufgabe trainieren. Details/Stand siehe `outputs/` und die Notizen
 | `sort.py`, `record_sort.sh`, `run_sort.sh` | **Sortier-Aufgabe**: Planer, Aufnahme, autonomer Lauf |
 | `tower.py`, `record_tower.sh`, `run_tower.sh` | Turm-Aufgabe (Vorversion) + gemeinsame Maschinerie |
 | `record_monitored.py`, `teleop_monitor.py` | Motor-Monitoring, sanftes Zurückfahren |
-| `train.sh` | Training (SmolVLA / ACT / Diffusion) |
+| `train.sh` | Training (SmolVLA / ACT / Diffusion), Bild-Augmentation |
+| `rollout_smooth.py` | autonomer Lauf mit Glättung (`--smooth`), von `run_sort.sh` genutzt |
+| `claude_judge.py` | Claude als Schiedsrichter (`--judge`) |
+| `grip_check.py` | Greif-Kontrolle über den Greiferwinkel |
+| `clean_dataset.py` | Datensatz prüfen (Ausreisser) und bereinigen (weglassen, glätten) |
+| `trim_episodes.py` | Episodenanfang abschneiden |
+| `set_rest_pose.py`, `rest_pose.json` | feste Ruheposition |
+| `live_view.py` | Kamera-Live-Fenster während der Aufnahme |
 | `befehle.txt` | alle Befehle zum Kopieren |

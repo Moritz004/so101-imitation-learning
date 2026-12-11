@@ -36,6 +36,7 @@ from pathlib import Path
 
 import cv2
 
+import grip_check
 import look as box_look
 from vision import BLOCKS, DEFAULT_CONFIG, Scene, draw, grab_frame, load_config, observe
 
@@ -400,10 +401,11 @@ def cmd_record(args: argparse.Namespace) -> None:
 # --------------------------------------------------------------------------- run / Evaluation
 
 
-def execute(step: Step, args: argparse.Namespace, env: Env | None) -> None:
+def execute(step: Step, args: argparse.Namespace, env: Env | None) -> dict | None:
+    """Teilaufgabe ausfuehren. Rueckgabe: Greif-Kontrolle {grasped, misses} (None = manuell/unbekannt)."""
     if args.manual:
         ask(f"[manuell] Bitte ausfuehren: {step.task}  -> Enter ")
-        return
+        return None
     assert env is not None
     rec: list[str] = []
     if args.record:
@@ -460,8 +462,24 @@ def execute(step: Step, args: argparse.Namespace, env: Env | None) -> None:
     print(f">>> Modell: \"{step.task}\" ({args.duration} s)")
     if args.dagger:
         print("    LEERTASTE = Modell pausieren (Leader uebernimmt)  |  TAB = Korrektur aufnehmen an/aus  |  Esc = Stopp")
-    if subprocess.run(cmd, env=os.environ | {"SMOOTH_ALPHA": str(args.smooth)}).returncode != 0:
+    report = Path("/tmp/grp4_grip.json")
+    report.unlink(missing_ok=True)
+    env_vars = {"SMOOTH_ALPHA": str(args.smooth), "GRIP_REPORT": str(report)}
+    if subprocess.run(cmd, env=os.environ | env_vars).returncode != 0:
         print("WARNUNG: lerobot-rollout mit Fehler beendet")
+    return grip_check.read_report(report)
+
+
+def log_grip(task: str, grip: dict, ok: bool) -> None:
+    """Greif-Kontrolle pro Schritt -> results/<aufgabe>_grip.csv (Fehlgriff oder Ablagefehler?)."""
+    path = HERE / "results" / f"{RESULT_PREFIX}_grip.csv"
+    new = not path.exists()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", newline="") as f:
+        w = csv.writer(f)
+        if new:
+            w.writerow(["time", "task", "grasped", "misses", "success"])
+        w.writerow([datetime.now().strftime("%Y%m%d_%H%M%S"), task, int(grip["grasped"]), grip["misses"], int(ok)])
 
 
 def run_once(run_id: int, args: argparse.Namespace, cfg: dict, env: Env | None, img_dir: Path, step_rows: list) -> dict:
@@ -498,7 +516,7 @@ def run_once(run_id: int, args: argparse.Namespace, cfg: dict, env: Env | None, 
 
         key = step.task or ""
         attempts[key] = attempts.get(key, 0) + 1
-        execute(step, args, env)
+        grip = execute(step, args, env)
         result["steps"] += 1
         from_box = scene.location.get(step.color) == "box"  # dann nachher auch in die Box schauen
         img_path = img_dir / f"run{run_id:02d}_step{result['steps']:02d}.jpg"
@@ -515,6 +533,11 @@ def run_once(run_id: int, args: argparse.Namespace, cfg: dict, env: Env | None, 
             state.aside.discard(step.color)
             state.stowed.add(step.color)
         step_rows.append([run_id, result["steps"], step.task, attempts[key], int(ok)])
+        if grip is not None:
+            log_grip(step.task, grip, ok)
+            if not grip["grasped"]:
+                print(f"[Greifer] kein Klotz gegriffen ({grip['misses']} Fehlgriff(e))"
+                      + (" - Klotz evtl. geschoben statt gegriffen" if ok else " -> Fehlgriff, nicht Ablage"))
         if ok:
             attempts[key] = 0  # naechstes Mal wieder Versuch 1
         print(f"Ergebnis: {'OK' if ok else 'NICHT geschafft'}")

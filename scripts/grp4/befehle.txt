@@ -145,3 +145,9 @@ python vision.py calibrate     Zone "white" ueber das Papier ziehen, Farben wie 
 python vision.py detect        zeigt "Licht-Ausgleich (B,G,R)": ~1.0 = Licht wie bei der Kalibrierung
 Werte nahe 0.6 oder 1.7 = Licht stark anders -> neu kalibrieren
 Farb-Nachfuehrung abschalten: in vision_config.json  "adapt_hue": 0
+
+GREIF-KONTROLLE (automatisch bei jedem autonomen Lauf)
+--------------------------------------------------------------------------
+Anzeige im Terminal: "[Greifer] Klotz gegriffen" bzw. "LEER zugegriffen - Fehlgriff"
+Protokoll: results/sort_grip.csv  (grasped, misses, success -> Fehlgriff oder Ablagefehler?)
+Schwellen anpassen (falls Greifer anders kalibriert): GRIP_HOLD_MIN=12 GRIP_GAP=4 ./run_sort.sh ...
