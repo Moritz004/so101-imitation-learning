@@ -144,9 +144,10 @@ def analyse(ds: LeRobotDataset) -> list[dict]:
         win = cv2.createHanningWindow(ref.shape[::-1], cv2.CV_32F)
         med_light = float(np.median([f.mean() for f in firsts]))
         for r, f in zip(rows, firsts):
-            (dx, dy), _ = cv2.phaseCorrelate(ref, f, win)
-            r["cam"] = float(np.hypot(dx, dy))
             r["light"] = float(f.mean() - med_light)
+            # phaseCorrelate wendet das Fenster direkt auf die Eingabebilder an -> Kopien uebergeben
+            (dx, dy), _ = cv2.phaseCorrelate(ref.copy(), f.copy(), win)
+            r["cam"] = float(np.hypot(dx, dy))
     else:
         for r in rows:
             r["cam"] = r["light"] = 0.0

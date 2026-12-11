@@ -65,7 +65,8 @@ def crop_workspace(frame: np.ndarray, cfg: dict | None) -> np.ndarray:
     ws = (cfg or {}).get("zones", {}).get("workspace")
     if not ws:
         return frame
-    x1, y1, x2, y2 = (int(v) for v in ws)
+    x1, x2 = sorted((int(ws[0]), int(ws[2])))  # Zone kann in beliebiger Richtung gezogen sein
+    y1, y2 = sorted((int(ws[1]), int(ws[3])))
     h, w = frame.shape[:2]
     m = 15
     return frame[max(0, y1 - m):min(h, y2 + m), max(0, x1 - m):min(w, x2 + m)]

@@ -73,7 +73,9 @@ def ep_task(ds: LeRobotDataset, ep: int) -> str:
 def same_features(a: LeRobotDataset, b: LeRobotDataset) -> str | None:
     """None = passt, sonst Grund."""
     fa = {k: (v["dtype"], tuple(v["shape"])) for k, v in a.features.items() if k not in SKIP}
-    fb = {k: (v["dtype"], tuple(v["shape"])) for k, v in b.features.items() if k not in SKIP}
+    # Zusaetzliche Merkmale der Quelle (z. B. "intervention" aus dem DAgger-Modus) sind egal:
+    # kopiert werden nur die Merkmale der Basis (siehe to_frame).
+    fb = {k: (v["dtype"], tuple(v["shape"])) for k, v in b.features.items() if k in fa}
     if fa != fb:
         diff = sorted(set(fa.items()) ^ set(fb.items()))
         return f"andere Merkmale: {diff[:4]}"
