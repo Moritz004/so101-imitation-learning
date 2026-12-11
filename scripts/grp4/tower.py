@@ -413,7 +413,8 @@ def execute(step: Step, args: argparse.Namespace, env: Env | None) -> dict | Non
         root = Path(args.record)
         rec = [
             "--strategy.type=episodic",
-            f"--dataset.repo_id=local/{root.name}",
+            # lerobot-rollout verlangt Namen mit "rollout_" (nur der Name, der Ordner bleibt gleich)
+            f"--dataset.repo_id=local/rollout_{root.name}",
             f"--dataset.root={root}",
             f"--dataset.single_task={step.task}",
             "--dataset.num_episodes=1",
@@ -433,7 +434,7 @@ def execute(step: Step, args: argparse.Namespace, env: Env | None) -> dict | Non
             "--teleop.type=so101_leader",
             f"--teleop.port={env.leader_port}",
             f"--teleop.id={env.leader_id}",
-            f"--dataset.repo_id=local/{root.name}",
+            f"--dataset.repo_id=local/rollout_{root.name}",
             f"--dataset.root={root}",
             f"--dataset.single_task={step.task}",
             "--dataset.num_episodes=50",
@@ -465,7 +466,14 @@ def execute(step: Step, args: argparse.Namespace, env: Env | None) -> dict | Non
     report = Path("/tmp/grp4_grip.json")
     report.unlink(missing_ok=True)
     env_vars = {"SMOOTH_ALPHA": str(args.smooth), "GRIP_REPORT": str(report)}
-    if subprocess.run(cmd, env=os.environ | env_vars).returncode != 0:
+    run_env = os.environ | env_vars
+    if args.record and not args.dagger:
+        # Der Tastatur-Listener von lerobot hoert sonst systemweit mit (pynput): jedes "n"/Pfeil rechts
+        # irgendwo auf dem PC beendet die Episode, "q"/Esc die Aufnahme. Ohne Display nimmt er nur
+        # Tasten im eigenen Terminal (oder gar keine, wenn die Eingabe umgeleitet ist).
+        run_env.pop("DISPLAY", None)
+        run_env.pop("WAYLAND_DISPLAY", None)
+    if subprocess.run(cmd, env=run_env).returncode != 0:
         print("WARNUNG: lerobot-rollout mit Fehler beendet")
     return grip_check.read_report(report)
 
@@ -537,7 +545,10 @@ def run_once(run_id: int, args: argparse.Namespace, cfg: dict, env: Env | None, 
         after = look(cfg, img_path, step.task,
                      box="check" if (from_box and step.target == "square") or step.target == "box" else False)
         ok = step_succeeded(step, after)
-        if getattr(args, "judge", False) and step.task:
+        if step.target == "box" and cfg.get("_ask_box") and sys.stdin.isatty():
+            # Box-Schritte bestaetigt der Mensch (Kamera sieht nicht in die Box)
+            ok = ask(f"Ist der {step.color}-Klotz in der Box? Enter = ja, n = nein ") not in ("n", "nein")
+        elif getattr(args, "judge", False) and step.task:
             import claude_judge
 
             ok = claude_judge.decide(step.task, ok, after.frame, cfg, img_path)  # type: ignore[attr-defined]

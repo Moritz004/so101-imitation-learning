@@ -106,8 +106,11 @@ def vision_cfg(args: argparse.Namespace) -> dict:
         cfg["camera"] = os.environ["TOP_CAM"]
     cfg["table_mode"] = True
     cfg["_plan_box_look"] = False  # zum Planen reicht Tisch + Gedaechtnis; Box nur nach dem Verstauen pruefen
-    cfg["_use_wrist"] = box_look.enabled() and not getattr(args, "no_wrist", False)
-    print("Box-Kontrolle nach dem Verstauen (nur beim autonomen Lauf):", "AN" if cfg["_use_wrist"] else "aus")
+    # Nicht mehr mit der Greifer-Kamera in die Box schauen (Schau-Position war unzuverlaessig):
+    # nach jedem "in die Box"-Schritt bestaetigt ihr im Terminal selbst, ob der Klotz drin ist.
+    cfg["_use_wrist"] = False
+    cfg["_ask_box"] = True
+    print("Box-Kontrolle: von Hand (nach jedem Box-Schritt Enter = drin, n = nicht drin)")
     return cfg
 
 
