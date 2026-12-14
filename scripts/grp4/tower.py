@@ -27,9 +27,13 @@ import argparse
 import csv
 import json
 import os
+import select
+import signal
 import subprocess
 import sys
+import termios
 import time
+import tty
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -74,6 +78,7 @@ class State:
     tower_ok: bool | None = None  # Ergebnis der Pruefung beim Anschauen
     aside: set[str] = field(default_factory=set)  # auf ihre Farbflaeche gelegt (Gedaechtnis, keine Kamera)
     stowed: set[str] = field(default_factory=set)  # in die Box verstaut (Sortier-Aufgabe)
+    confirmed: set[str] = field(default_factory=set)  # von Hand als "liegt richtig" bestaetigt (--until-key, f)
 
 
 @dataclass
@@ -431,6 +436,7 @@ def execute(step: Step, args: argparse.Namespace, env: Env | None) -> dict | Non
         root = HERE / "datasets" / "sort_dagger"
         rec = [
             "--strategy.type=dagger",
+            "--strategy.keyboard.upload=f12",  # Standard ist ENTER = Upload zum Hugging Face Hub -> aus Versehen moeglich
             "--teleop.type=so101_leader",
             f"--teleop.port={env.leader_port}",
             f"--teleop.id={env.leader_id}",
@@ -466,6 +472,9 @@ def execute(step: Step, args: argparse.Namespace, env: Env | None) -> dict | Non
     report = Path("/tmp/grp4_grip.json")
     report.unlink(missing_ok=True)
     env_vars = {"SMOOTH_ALPHA": str(args.smooth), "GRIP_REPORT": str(report)}
+    if getattr(args, "video_path", None):
+        args.video_path.parent.mkdir(parents=True, exist_ok=True)
+        env_vars["VIDEO_LOG"] = str(args.video_path)
     run_env = os.environ | env_vars
     if args.record and not args.dagger:
         # Der Tastatur-Listener von lerobot hoert sonst systemweit mit (pynput): jedes "n"/Pfeil rechts
@@ -473,9 +482,42 @@ def execute(step: Step, args: argparse.Namespace, env: Env | None) -> dict | Non
         # Tasten im eigenen Terminal (oder gar keine, wenn die Eingabe umgeleitet ist).
         run_env.pop("DISPLAY", None)
         run_env.pop("WAYLAND_DISPLAY", None)
-    if subprocess.run(cmd, env=run_env).returncode != 0:
+    args.key = None
+    if args.until_key:
+        code, args.key = run_until_key(cmd, run_env)
+    else:
+        code = subprocess.run(cmd, env=run_env).returncode
+    if code != 0:
         print("WARNUNG: lerobot-rollout mit Fehler beendet")
     return grip_check.read_report(report)
+
+
+UNTIL_KEY_MAX_S = 900  # Sicherheitsgrenze pro Versuch bei --until-key
+
+
+def run_until_key(cmd: list[str], env: dict[str, str]) -> tuple[int, str | None]:
+    """Modell laufen lassen, bis im Terminal f / n / a gedrueckt wird. Rueckgabe: (Exit-Code, Taste oder None)."""
+    print("    f = FERTIG (geschafft)  |  n = nicht geschafft, neuer Versuch  |  a = ganzen Lauf ABBRECHEN   (ohne Enter)")
+    fd = sys.stdin.fileno()
+    old = termios.tcgetattr(fd)
+    key = None
+    # stdin gehoert hier uns; lerobot bekommt die DAgger-Tasten (Leertaste/Tab) ueber pynput
+    proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL)
+    try:
+        tty.setcbreak(fd)
+        termios.tcflush(fd, termios.TCIFLUSH)
+        while proc.poll() is None:
+            if not select.select([fd], [], [], 0.2)[0]:
+                continue
+            c = os.read(fd, 1).decode(errors="ignore").lower()
+            if c in ("f", "n", "a") and key is None:
+                key = c
+                print(f"\n>>> Taste '{c}' - Arm faehrt zurueck und stoppt ...")
+                proc.send_signal(signal.SIGINT)  # sauberes Ende wie nach Ablauf der Zeit
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        proc.wait()
+    return proc.returncode, key
 
 
 def log_outcome(root: Path, episode: int, task: str | None, ok: bool, grip: dict | None) -> None:
@@ -500,6 +542,11 @@ def log_grip(task: str, grip: dict, ok: bool) -> None:
         if new:
             w.writerow(["time", "task", "grasped", "misses", "success"])
         w.writerow([datetime.now().strftime("%Y%m%d_%H%M%S"), task, int(grip["grasped"]), grip["misses"], int(ok)])
+
+
+def name_video(video: Path, outcome: str) -> None:
+    if video.exists():
+        video.rename(video.with_stem(f"{video.stem}_{outcome}"))
 
 
 def run_once(run_id: int, args: argparse.Namespace, cfg: dict, env: Env | None, img_dir: Path, step_rows: list) -> dict:
@@ -538,14 +585,29 @@ def run_once(run_id: int, args: argparse.Namespace, cfg: dict, env: Env | None, 
         attempts[key] = attempts.get(key, 0) + 1
         rec_root = Path(args.record) if getattr(args, "record", None) and not args.dagger and not args.manual else None
         eps_before = dataset_episodes(rec_root) if rec_root else 0
+        if step.target == "box":
+            state.confirmed.discard(step.color or "")
+        # Video der Uebersichtskamera von jedem Versuch (fuer die Praesentation), Ergebnis kommt in den Namen
+        what = f"{step.color}_{'box' if step.target == 'box' else 'feld'}"
+        video = HERE / "results" / "videos" / img_dir.name / f"run{run_id:02d}_step{result['steps'] + 1:02d}_{what}.mp4"
+        args.video_path = video
         grip = execute(step, args, env)
+        key_pressed = getattr(args, "key", None)  # --until-key: f / n / a
+        if key_pressed == "a":
+            name_video(video, "abbruch")
+            print("Lauf abgebrochen.")
+            break
         result["steps"] += 1
         from_box = scene.location.get(step.color) == "box"  # dann nachher auch in die Box schauen
         img_path = img_dir / f"run{run_id:02d}_step{result['steps']:02d}.jpg"
         after = look(cfg, img_path, step.task,
                      box="check" if (from_box and step.target == "square") or step.target == "box" else False)
         ok = step_succeeded(step, after)
-        if step.target == "box" and cfg.get("_ask_box") and sys.stdin.isatty():
+        if key_pressed:
+            ok = key_pressed == "f"  # der Mensch entscheidet
+            if ok and step.target == "square" and step.color:
+                state.confirmed.add(step.color)
+        elif step.target == "box" and cfg.get("_ask_box") and sys.stdin.isatty():
             # Box-Schritte bestaetigt der Mensch (Kamera sieht nicht in die Box)
             ok = ask(f"Ist der {step.color}-Klotz in der Box? Enter = ja, n = nein ") not in ("n", "nein")
         elif getattr(args, "judge", False) and step.task:
@@ -567,10 +629,11 @@ def run_once(run_id: int, args: argparse.Namespace, cfg: dict, env: Env | None, 
                       + (" - Klotz evtl. geschoben statt gegriffen" if ok else " -> Fehlgriff, nicht Ablage"))
         if ok:
             attempts[key] = 0  # naechstes Mal wieder Versuch 1
+        name_video(video, "OK" if ok else "nicht")
         print(f"Ergebnis: {'OK' if ok else 'NICHT geschafft'}")
         if not ok:
             result["failed"] += 1
-            if attempts[key] > args.retries:
+            if attempts[key] > args.retries and not key_pressed:
                 result["help"] += 1
                 if ask(f"{args.retries} Wiederholungen ohne Erfolg. Von Hand korrigieren + Enter, a = abbrechen ") == "a":
                     break
@@ -582,6 +645,10 @@ def run_once(run_id: int, args: argparse.Namespace, cfg: dict, env: Env | None, 
 
 
 def cmd_run(args: argparse.Namespace) -> None:
+    if args.until_key:
+        if not sys.stdin.isatty():
+            sys.exit("--until-key braucht ein echtes Terminal (Tasten f / n / a).")
+        args.duration = UNTIL_KEY_MAX_S
     cfg = vision_cfg(args)
     env = None if args.manual else Env()
     if not args.manual:
@@ -657,6 +724,8 @@ def main() -> None:
     ru.add_argument("--model", help="Trainiertes Modell (outputs/<name>)")
     ru.add_argument("--manual", action="store_true", help="Ohne Modell: ihr fuehrt die Schritte aus")
     ru.add_argument("--runs", type=int, default=10)
+    ru.add_argument("--until-key", action="store_true",
+                    help="keine feste Zeit: laeuft, bis ihr f (fertig), n (neuer Versuch) oder a (abbrechen) drueckt")
     ru.add_argument("--duration", type=float, default=20, help="Sekunden pro Teilaufgabe")
     ru.add_argument("--retries", type=int, default=2, help="Wiederholungen pro Schritt vor Eingriff")
     ru.add_argument("--max-steps", type=int, default=25)

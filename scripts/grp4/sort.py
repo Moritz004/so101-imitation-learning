@@ -53,7 +53,9 @@ def _describe(self: Step) -> str:
 def plan(scene: Scene, state: State) -> Step:
     loc = scene.location
     for c in BLOCKS:
-        if loc.get(c) == "table":  # liegt (wieder) auf dem Tisch
+        if loc.get(c) == "table" and c in state.confirmed:
+            loc[c] = f"square_{c}"  # ihr habt mit "f" bestaetigt, dass er richtig liegt
+        elif loc.get(c) == "table":  # liegt (wieder) auf dem Tisch
             state.aside.discard(c)
             state.stowed.discard(c)
         elif loc.get(c) == "box":

@@ -10,7 +10,8 @@ Mittelwert) geglaettet, bevor er an den Follower geht:
 SMOOTH_ALPHA (Umgebungsvariable): 1.0 = aus, 0.35 = Standard (bei 30 Hz ~0.1 s Verzoegerung),
 kleiner = ruhiger, aber traeger. Der Greifer wird schwaecher geglaettet, damit er schnell zugreift.
 
-Ausserdem Greif-Kontrolle (grip_check.py): Ergebnis nach $GRIP_REPORT.
+Ausserdem Greif-Kontrolle (grip_check.py): Ergebnis nach $GRIP_REPORT,
+und Video der Uebersichtskamera (video_log.py) nach $VIDEO_LOG.
 """
 
 from __future__ import annotations
@@ -45,6 +46,9 @@ def main() -> None:
     import grip_check
 
     grip_check.install(os.environ.get("GRIP_REPORT"))  # zuerst, damit sie die geglaetteten Befehle sieht
+    import video_log
+
+    video_log.install(os.environ.get("VIDEO_LOG"))
     alpha = float(os.environ.get("SMOOTH_ALPHA", "0.35"))
     if alpha < 1.0:
         install_smoothing(alpha, min(1.0, alpha * 2))
