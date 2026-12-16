@@ -1,13 +1,12 @@
 #!/usr/bin/env python
-"""Sortier-Aufgabe: Kloetze liegen verstreut auf dem Tisch -> jeder auf seine Farbflaeche ->
-danach alle in die blaue Box zum Verstauen.
+"""Sortier-Aufgabe: Kloetze liegen verstreut auf dem Tisch -> jeder auf seine Farbflaeche.
 
   SORTIEREN   jeder Klotz, der noch auf dem Tisch liegt, kommt auf die Flaeche seiner Farbe
-  VERSTAUEN   danach jeder Klotz von seiner Flaeche in die Box
+  VERSTAUEN   nur mit MIT_BOX=1: danach jeder Klotz von seiner Flaeche in die Box (alte Aufgabe bis 14.12.)
 
 Teilaufgaben (Task-Texte):
-  Put the <farbe> block on the <farbe> square
-  Put the <farbe> block into the box
+  Put the <farbe> block on the <farbe> square   (orange -> pink square)
+  Put the <farbe> block into the box        (nur mit MIT_BOX=1)
 
 Wer prueft was:
   Uebersichtskamera  welche Kloetze noch auf dem Tisch liegen (Farbflaechen und Box werden ausgeblendet,
@@ -27,15 +26,44 @@ import sys
 
 import look as box_look
 import tower
-from tower import BLOCKS, Scene, State, Step, task_square
+from tower import BLOCKS, Scene, State, Step
 from vision import load_config
+
+
+# Neustart 14.12.: nur noch auf die Farbflaechen, ohne Box. MIT_BOX=1 schaltet die alte Aufgabe wieder ein.
+MIT_BOX = os.environ.get("MIT_BOX") == "1"
+
+
+# Farbe des Zielfelds, wenn sie nicht die des Klotzes ist (neues Blatt: Orange gehoert auf Pink)
+FIELD = {} if MIT_BOX else {"orange": "pink"}
+
+
+def task_square(color: str) -> str:
+    return f"Put the {color} block on the {FIELD.get(color, color)} square"
 
 
 def task_box(color: str) -> str:
     return f"Put the {color} block into the box"
 
 
-TASKS = [task_square(c) for c in BLOCKS] + [task_box(c) for c in BLOCKS]
+# Reihenfolge beim Greifen (ohne Box). Aendern mit --order orange,yellow,green (wird in main() gelesen).
+ORDER = list(BLOCKS)
+
+
+def order_from_argv(argv: list[str]) -> list[str]:
+    """--order a,b,c bzw. --order=a,b,c aus argv nehmen (tower.py kennt die Option nicht)."""
+    for i, a in enumerate(argv):
+        if a == "--order" or a.startswith("--order="):
+            value = a.split("=", 1)[1] if "=" in a else (argv[i + 1] if i + 1 < len(argv) else "")
+            del argv[i : i + (1 if "=" in a else 2)]
+            order = [c.strip().lower() for c in value.split(",") if c.strip()]
+            if sorted(order) != sorted(BLOCKS):
+                sys.exit(f"--order braucht jede Farbe genau einmal: {','.join(BLOCKS)} (bekommen: {value!r})")
+            return order
+    return list(BLOCKS)
+
+
+TASKS = [task_square(c) for c in BLOCKS] + ([task_box(c) for c in BLOCKS] if MIT_BOX else [])
 
 
 def _task(self: Step) -> str | None:
@@ -47,10 +75,32 @@ def _task(self: Step) -> str | None:
 def _describe(self: Step) -> str:
     if self.kind == "move":
         return f"{self.task}   ({self.reason})" if self.reason else str(self.task)
-    return {"done": "Fertig, alle Kloetze in der Box"}.get(self.kind, f"Hilfe noetig: {self.reason}")
+    done = "Fertig, alle Kloetze in der Box" if MIT_BOX else "Fertig, alle Kloetze auf ihren Flaechen"
+    return {"done": done}.get(self.kind, f"Hilfe noetig: {self.reason}")
+
+
+def plan_felder(scene: Scene, state: State) -> Step:
+    """Ohne Box: fertig, wenn jeder Klotz auf seiner Flaeche abgelegt wurde. Die Flaechen selbst sieht die
+    Kamera nicht (Kreide) -> ein Klotz, der nirgends zu sehen ist und den niemand abgelegt hat, fehlt."""
+    loc = scene.location
+    for c in BLOCKS:
+        if c in state.confirmed or (loc.get(c) is None and c in state.aside):
+            loc[c] = f"square_{c}"
+        elif loc.get(c) == "table":
+            state.aside.discard(c)
+    state.order = list(ORDER)
+    for c in ORDER:
+        if loc.get(c) == "table":
+            return Step("move", c, "square", "liegt auf dem Tisch")
+    missing = [c for c in BLOCKS if loc.get(c) != f"square_{c}"]
+    if missing:
+        return Step("help", reason=f"{missing[0]} ist nicht zu sehen (Kamera verschoben? Klotz schon auf dem Feld?)")
+    return Step("done")
 
 
 def plan(scene: Scene, state: State) -> Step:
+    if not MIT_BOX:
+        return plan_felder(scene, state)
     loc = scene.location
     for c in BLOCKS:
         if loc.get(c) == "table" and c in state.confirmed:
@@ -112,20 +162,28 @@ def vision_cfg(args: argparse.Namespace) -> dict:
     # nach jedem "in die Box"-Schritt bestaetigt ihr im Terminal selbst, ob der Klotz drin ist.
     cfg["_use_wrist"] = False
     cfg["_ask_box"] = True
-    print("Box-Kontrolle: von Hand (nach jedem Box-Schritt Enter = drin, n = nicht drin)")
+    if MIT_BOX:
+        print("Box-Kontrolle: von Hand (nach jedem Box-Schritt Enter = drin, n = nicht drin)")
     return cfg
 
 
 def main() -> None:
-    os.environ.setdefault("DATASET_ROOT", str(tower.HERE / "datasets" / "sort"))
-    os.environ.setdefault("DATASET_REPO_ID", "local/grp4_sort")
+    global ORDER
+    ORDER = order_from_argv(sys.argv)
+    if ORDER != list(BLOCKS):
+        print(f"Reihenfolge: {' > '.join(ORDER)}  (trainiert wurde immer {' > '.join(BLOCKS)})")
+    daten = tower.HERE / "old" / "datasets" if MIT_BOX else tower.HERE / "datasets"  # alte Daten liegen in old/
+    os.environ.setdefault("DATASET_ROOT", str(daten / ("sort" if MIT_BOX else "felder")))
+    os.environ.setdefault("DATASET_REPO_ID", "local/grp4_sort" if MIT_BOX else "local/grp4_felder")
+    os.environ.setdefault("DAGGER_ROOT", str(daten / ("sort_dagger" if MIT_BOX else "felder_dagger")))
     Step.task = property(_task)  # type: ignore[method-assign,assignment]
     Step.describe = _describe  # type: ignore[method-assign]
     tower.TASKS = TASKS
+    tower.task_square = task_square
     tower.plan = plan
     tower.step_succeeded = step_succeeded
     tower.vision_cfg = vision_cfg
-    tower.RESULT_PREFIX = "sort"
+    tower.RESULT_PREFIX = "sort" if MIT_BOX else "felder"
     tower.START_HINT = "Kloetze verstreut auf den Tisch legen (nicht auf die Flaechen)"
     tower.SUMMARY = [("completed", "komplett")]
     tower.__doc__ = __doc__

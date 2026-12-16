@@ -290,9 +290,7 @@ def observe(frame: np.ndarray, cfg: dict) -> Scene:
     for color in BLOCKS:
         if color not in cfg["colors"]:
             continue
-        # open_px_colors: eigene Feinheit pro Farbe (kleine Kloetze verschwinden sonst beim Entfernen duenner Striche)
-        open_px = cfg.get("open_px_colors", {}).get(color, cfg.get("open_px", 5))
-        blobs = find_blobs(hsv, color, ranges[color], cfg["min_area"], ws, open_px)
+        blobs = find_blobs(hsv, color, ranges[color], cfg["min_area"], ws, cfg.get("open_px", 5))
         scene.blobs[color] = blobs
         ref = scene.ref(color)
         present = max(cfg["min_area"], cfg["present_ratio"] * ref)
@@ -306,11 +304,10 @@ def observe(frame: np.ndarray, cfg: dict) -> Scene:
         # reicht schon ein kleiner sichtbarer Rest (Anteil tower_ratio der Referenzflaeche).
         if cfg.get("table_mode") and cfg.get("mode") != "wrist":
             # Sortier-Aufgabe: Uebersicht sucht Kloetze, die noch irgendwo auf dem Tisch liegen.
-            # Die eigene Farbflaeche (Kreide!) und die Box werden ausgeblendet - dort weiss es der Planer bzw. die
-            # Greifer-Kamera. Auf einer FREMDEN Farbflaeche zaehlt der Klotz als "table" (= noch nicht einsortiert).
-            own = zones.get(f"square_{color}")
+            # Farbflaechen (Kreide!) und Box werden ausgeblendet - dort weiss es der Planer bzw. die Greifer-Kamera.
+            squares = [r for n, r in zones.items() if n.startswith("square_")]
             on_table = biggest(lambda b: b.area >= present and not in_rect(b.center, scene.box, pad=5)
-                               and not in_rect(b.center, own, pad=4))
+                               and not any(in_rect(b.center, r, pad=4) for r in squares))
             scene.location[color] = "table" if on_table else None
             continue
 

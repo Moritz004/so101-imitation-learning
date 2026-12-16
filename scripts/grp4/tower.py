@@ -339,8 +339,8 @@ def cmd_record(args: argparse.Namespace) -> None:
                 continue
 
             ans = ask(
-                "Enter = Vorschlag aufnehmen | 1-6 = andere Teilaufgabe | n = neue Sequenz | "
-                "a = Abbau-Phase | q = Ende\n> "
+                f"Enter = Vorschlag aufnehmen | 1-{len(TASKS)} = andere Teilaufgabe | n = neue Sequenz | "
+                + ("a = Abbau-Phase | " if len(TASKS) > len(BLOCKS) else "") + "q = Ende\n> "
             )
             if ans == "q":
                 break
@@ -433,7 +433,7 @@ def execute(step: Step, args: argparse.Namespace, env: Env | None) -> dict | Non
     if args.dagger:
         # Korrektur-Modus: Modell faehrt; Leertaste = Pause (Leader wird zum Follower gefahren),
         # Tab = Korrektur mit dem Leader aufnehmen / beenden. Nur die Korrekturen werden gespeichert.
-        root = HERE / "datasets" / "sort_dagger"
+        root = Path(os.environ.get("DAGGER_ROOT", HERE / "datasets" / "sort_dagger"))
         rec = [
             "--strategy.type=dagger",
             "--strategy.keyboard.upload=f12",  # Standard ist ENTER = Upload zum Hugging Face Hub -> aus Versehen moeglich
@@ -741,7 +741,7 @@ def main() -> None:
                          "1.7 s blind). Kleiner, z. B. 15-25 = reagiert auf verrutschte Kloetze, greift genauer")
     ru.add_argument("--rtc", action="store_true", help="Real-Time Chunking: weichere Uebergaenge zwischen Aktions-Bloecken")
     ru.add_argument("--dagger", action="store_true",
-                    help="Korrektur-Modus: bei Fehlern mit dem Leader eingreifen -> datasets/sort_dagger")
+                    help="Korrektur-Modus: bei Fehlern mit dem Leader eingreifen -> datasets/felder_dagger")
     ru.add_argument("--record", nargs="?", const="auto", default=None,
                     help="Modell-Versuche als Video-Datensatz speichern (Standard: datasets/eval/<modell>_<zeit>)")
 

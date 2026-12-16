@@ -1,3 +1,25 @@
+NEUSTART AB 14.12.: NUR AUF DIE FARBFELDER, OHNE BOX  (gilt; alles weiter unten zu "in die Box" ist alt)
+==========================================================================
+cd /home/robo_student/lerobot/grp4
+source ../.venv/bin/activate
+./kamera_fest.sh                  feste Belichtung (nach PC-Neustart/Umstecken; record/run machen es selbst)
+                                  Felder + Farben sind fuer das neue Blatt gesetzt (14.12. 17:50). Nur wenn Kamera
+                                  oder Blatt verschoben wurde:  python vision.py calibrate
+python sort.py plan               findet die Kamera alle 3 Kloetze? Bild: results/plan.jpg
+python set_rest_pose.py           aktuelle Stellung des Arms als Home-Position speichern
+VOR JEDER AUFNAHME: Leader in dieselbe Stellung wie den Follower legen, auch die Handgelenk-Drehung!
+./record_sort.sh                  Aufnehmen -> datasets/felder   (jede Runde andere Plaetze!)
+./train.sh --dataset datasets/felder --name smolvla_felder
+./run_sort.sh --model outputs/smolvla_felder --until-key --chunk 20      -> results/felder_runs.csv
+  andere Reihenfolge: zusaetzlich --order orange,yellow,green --condition reihenfolge_oyg
+  (trainiert wurde immer gruen > orange > gelb)
+Zuordnung: gruen -> gruen, gelb -> gelb, ORANGE -> PINK.
+Korrekturen mit --dagger landen in datasets/felder_dagger.
+ALLES ALTE liegt in old/ : old/datasets, old/outputs (Modelle), old/results (Videos, Bilder, CSV), old/programme (Turm).
+Pfade weiter unten in dieser Datei sind alt -> dort "old/" davorsetzen.
+Alte Aufgabe mit Box:  MIT_BOX=1 ./run_sort.sh --model old/outputs/smolvla_sort_v2
+
+
 BEFEHLE GRP4 - Turm bauen und abbauen
 =====================================
 Alles in einem Terminal am Laborrechner ausfuehren.

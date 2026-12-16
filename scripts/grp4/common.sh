@@ -12,6 +12,24 @@ if ! command -v lerobot-record >/dev/null 2>&1; then
     source "$GRP4_DIR/../.venv/bin/activate" || { err "venv nicht gefunden"; exit 1; }
 fi
 
+# Belichtung + Weissabgleich beider Kameras festsetzen (geht beim Ausstecken / Neustart verloren).
+# MIT_BOX=1: Automatik, denn so wurden die alten Daten aufgenommen.
+fix_camera_light() {
+    local cam e wb
+    for cam in "$TOP_CAM $TOP_EXPOSURE $TOP_WB" "$WRIST_CAM $WRIST_EXPOSURE $WRIST_WB"; do
+        read -r cam e wb <<<"$cam"
+        [[ -e "$cam" ]] || continue
+        if [[ "${MIT_BOX:-}" == 1 ]]; then
+            v4l2-ctl -d "$cam" -c auto_exposure=3,white_balance_automatic=1 && ok "$cam: Belichtung automatisch (alte Aufgabe)"
+        elif v4l2-ctl -d "$cam" -c auto_exposure=1,white_balance_automatic=0 &&
+             v4l2-ctl -d "$cam" -c "exposure_time_absolute=$e,white_balance_temperature=$wb"; then
+            ok "$cam: feste Belichtung $e, Weissabgleich $wb"
+        else
+            err "$cam: Belichtung liess sich nicht festsetzen"; return 1
+        fi
+    done
+}
+
 check_devices() {  # Aufruf: check_devices follower leader top wrist
     local missing=false dev
     for what in "$@"; do
@@ -34,7 +52,7 @@ check_devices() {  # Aufruf: check_devices follower leader top wrist
         pkill -KILL -f "$pat" || true
         sleep 1
     fi
-    return 0
+    fix_camera_light
 }
 
 # Kamera-Ansicht: Rerun-Fenster stuerzt unter Wayland/NVIDIA ab und blockiert dann die Aufnahme.

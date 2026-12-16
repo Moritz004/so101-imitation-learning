@@ -4,6 +4,7 @@
 #   ./run_sort.sh --manual --runs 1                     Planer + Kamera testen, ihr bewegt die Kloetze
 #   ./run_sort.sh --model outputs/smolvla_sort         10 autonome Laeufe (Standard)
 #   ./run_sort.sh --model outputs/smolvla_sort --runs 5 --condition anderes_licht
+#   ./run_sort.sh --model outputs/smolvla_felder --order orange,yellow,green   andere Reihenfolge (Std. green,orange,yellow)
 #
 # Optionen: --runs N  --duration S (pro Teilaufgabe, Std. 20)  --retries N (Std. 2)  --condition NAME
 # Ergebnisse: results/sort_runs.csv (pro Lauf), results/sort_steps.csv (pro Schritt), results/images/

@@ -15,6 +15,10 @@ export LEADER_ID="grp4_leader"
 export TOP_CAM="/dev/top_camera"
 export WRIST_CAM="/dev/wrist_camera"
 export FPS=30
+# Feste Belichtung (in 0.1 ms, max. 333 bei 30 fps) und fester Weissabgleich, gemessen 14.12. mit Lampe ueber dem Tisch.
+# Nach der ersten Aufnahme NICHT mehr aendern. Gesetzt von kamera_fest.sh (laeuft bei jedem Start automatisch).
+export TOP_EXPOSURE=80 TOP_WB=5500
+export WRIST_EXPOSURE=65 WRIST_WB=5350
 
 export CAMERAS="{ wrist: {type: opencv, index_or_path: $WRIST_CAM, width: 640, height: 480, fps: $FPS, fourcc: MJPG}, top: {type: opencv, index_or_path: $TOP_CAM, width: 640, height: 480, fps: $FPS, fourcc: MJPG}}"
 

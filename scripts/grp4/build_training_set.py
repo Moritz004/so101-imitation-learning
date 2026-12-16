@@ -265,7 +265,7 @@ def preview(jobs: list[Job], features: dict, cam_cfgs: dict, out: Path) -> None:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--base", type=Path, default=HERE / "datasets" / "sort")
+    p.add_argument("--base", type=Path, default=HERE / "datasets" / "felder")
     p.add_argument("--all", action="store_true", help="alle vorhandenen Quellen mit Standardwerten")
     p.add_argument("--eval", nargs="*", help="Ordner aus run_sort.sh --record (datasets/eval/...)")
     p.add_argument("--dagger", type=Path)
@@ -281,7 +281,7 @@ def main() -> None:
     if args.all:
         d = HERE / "datasets"
         args.eval = args.eval or sorted(str(x.parent) for x in d.glob("eval/*/outcome.csv"))
-        args.dagger = args.dagger or (d / "sort_dagger" if (d / "sort_dagger").exists() else None)
+        args.dagger = args.dagger or (d / "felder_dagger" if (d / "felder_dagger").exists() else None)
         args.recolor = True
         if args.grp3 is None:
             found = sorted(glob.glob(str(d / "pick_place_*")))

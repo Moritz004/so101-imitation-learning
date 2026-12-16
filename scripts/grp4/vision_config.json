@@ -2,15 +2,15 @@
   "camera": "/dev/top_camera",
   "width": 640,
   "height": 480,
-  "min_area": 150,
+  "min_area": 100,
   "present_ratio": 0.4,
   "free_ratio": 0.75,
   "box_color": "blue",
   "colors": {
     "green": [
-      60,
+      61,
       76,
-      37,
+      180,
       255,
       46,
       255
@@ -20,15 +20,15 @@
       17,
       160,
       255,
-      109,
+      100,
       255
     ],
     "yellow": [
-      16,
-      32,
-      206,
+      20,
+      29,
+      180,
       255,
-      115,
+      110,
       255
     ],
     "blue": [
@@ -41,46 +41,46 @@
     ]
   },
   "ref_area": {
-    "green": 453,
-    "orange": 257,
-    "yellow": 266
+    "green": 499,
+    "orange": 226,
+    "yellow": 331
   },
   "zones": {
+    "workspace": [
+      200,
+      165,
+      455,
+      455
+    ],
+    "white": [
+      250,
+      370,
+      340,
+      400
+    ],
     "tower": [
       413,
       220,
       475,
       278
     ],
+    "square_yellow": [
+      312,
+      223,
+      346,
+      248
+    ],
     "square_green": [
-      288,
-      272,
-      330,
-      303
+      307,
+      255,
+      345,
+      289
     ],
     "square_orange": [
-      298,
-      235,
-      336,
-      262
-    ],
-    "square_yellow": [
-      272,
-      315,
-      324,
-      357
-    ],
-    "workspace": [
-      225,
-      128,
-      545,
-      420
-    ],
-    "white": [
-      251,
-      361,
-      340,
-      386
+      299,
+      306,
+      345,
+      352
     ]
   },
   "colors_ok": [
@@ -89,14 +89,11 @@
     "orange",
     "yellow"
   ],
-  "open_px": 13,
+  "open_px": 5,
   "white_ref": [
-    164.0,
-    174.0,
-    176.0
+    167.0,
+    182.0,
+    161.0
   ],
-  "open_px_colors": {
-    "yellow": 7,
-    "orange": 9
-  }
+  "adapt_hue": 0
 }

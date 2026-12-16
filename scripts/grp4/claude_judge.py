@@ -29,12 +29,13 @@ MODEL = "claude-sonnet-5-5"
 LOG = HERE / "results" / "judge.csv"
 
 SYSTEM = """You are the success judge for a small robot arm (SO-101) in a school lab.
-The table holds a blue box, three chalk-colored target squares (orange, green, yellow) and three
-start fields marked with green tape. There are three wooden blocks: green, orange and yellow.
+The table holds three flat colored target squares drawn on white paper: yellow, green and pink.
+There are three blocks: a green cube, a round orange-red lid and a round yellow lid.
 You get a top-down overview photo (cropped to the work area) taken after the arm tried one sub-task,
 sometimes also a photo looking into the box from the gripper camera.
 Decide whether the named sub-task is now completed:
-- "on the <color> square": the block of that color lies mostly on the chalk area of the same color.
+- "Put the <block> block on the <color> square": the named block lies mostly on the square of the named
+  color. The orange block belongs on the pink square.
 - "into the box": the block of that color is inside the blue box (not on the rim, not on the table).
 Judge only the named block. If the block is hidden by the arm or not visible, say so in the reason
 and answer success=false unless the box photo shows it. Keep the reason to one short German sentence."""

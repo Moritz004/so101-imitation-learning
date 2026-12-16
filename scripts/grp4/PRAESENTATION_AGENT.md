@@ -1,3 +1,6 @@
+> **Seit 14.12.2026:** Alle bisherigen Daten liegen unter `old/`. Pfade wie `datasets/sort`, `results/...` oder
+> `outputs/...` in dieser Datei meinen `old/datasets/sort`, `old/results/...`, `old/outputs/...`.
+
 # Anleitung für einen Claude-Agenten: Präsentation „grp4 – Farbsortierung mit dem SO-101“
 
 Du sollst aus diesem Ordner (`/home/robo_student/lerobot/grp4`) eine **Präsentation auf Deutsch** für die
