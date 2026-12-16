@@ -1,0 +1,14 @@
+time,model,condition,run,step,task,attempt,success
+20261216_093736,smolvla_felder,normal,1,1,Put the green block on the green square,1,0
+20261216_093736,smolvla_felder,normal,1,2,Put the green block on the green square,2,1
+20261216_093736,smolvla_felder,normal,1,3,Put the orange block on the pink square,1,1
+20261216_093736,smolvla_felder,normal,1,4,Put the yellow block on the yellow square,1,1
+20261216_094027,smolvla_felder,normal,1,1,Put the green block on the green square,1,1
+20261216_094027,smolvla_felder,normal,1,2,Put the orange block on the pink square,1,1
+20261216_094027,smolvla_felder,normal,1,3,Put the yellow block on the yellow square,1,1
+20261216_094437,smolvla_felder,reihenfolge_oyg,1,1,Put the orange block on the pink square,1,1
+20261216_094437,smolvla_felder,reihenfolge_oyg,1,2,Put the yellow block on the yellow square,1,1
+20261216_094437,smolvla_felder,reihenfolge_oyg,1,3,Put the green block on the green square,1,1
+20261216_095616,smolvla_felder,reihenfolge_oyg,1,1,Put the orange block on the pink square,1,1
+20261216_095616,smolvla_felder,reihenfolge_oyg,1,2,Put the yellow block on the yellow square,1,1
+20261216_095616,smolvla_felder,reihenfolge_oyg,1,3,Put the green block on the green square,1,1

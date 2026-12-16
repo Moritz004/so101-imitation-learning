@@ -24,3 +24,14 @@ SmolVLA, trainiert über Nacht mit 50'000 Schritten (Batch 32) auf 53 Aufnahmen.
 Früherer Aufbau mit Box und Kreidefeldern, Modell `smolvla_sort_v2`, Lauf vom 14.12. um 17:11.
 Ausgewählte Fehlversuche zum Vergleich, z. B. Grün nicht auf das Feld gebracht, Grün nicht in die Box.
 In zwei Videos rückt eine Hand den Klotz zurecht.
+
+## Ergebnistabellen
+
+In `scripts/grp4/results/`:
+
+- `felder_runs.csv`: ein Lauf pro Zeile (Reihenfolge, komplett ja/nein, fehlgeschlagene Schritte, Dauer in s).
+  Die Spalten `tower_built` und `tower_ok` stammen von der früheren Turm-Aufgabe und gelten hier nicht.
+- `felder_steps.csv`: ein Versuch pro Zeile (Aufgabe, Versuch Nr., Erfolg 1/0).
+- `felder_grip.csv`: Greifer-Messung pro Versuch. `grasped` misst den Widerstand beim Schliessen und erkennt
+  nur den Würfel. Die flachen Deckel (Orange, Gelb) stehen dort auf 0, obwohl sie gegriffen und abgelegt
+  wurden. Massgeblich für den Erfolg ist die Spalte `success`.

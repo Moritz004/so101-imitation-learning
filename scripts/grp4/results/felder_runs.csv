@@ -1,0 +1,5 @@
+time,model,condition,run,order,tower_built,tower_ok,completed,steps,failed,help,seconds
+20261216_093736,smolvla_felder,normal,1,green>orange>yellow,False,False,True,4,1,0,129
+20261216_094027,smolvla_felder,normal,1,green>orange>yellow,False,False,True,3,0,0,114
+20261216_094437,smolvla_felder,reihenfolge_oyg,1,orange>yellow>green,False,False,True,3,0,0,112
+20261216_095616,smolvla_felder,reihenfolge_oyg,1,orange>yellow>green,False,False,True,3,0,0,112
